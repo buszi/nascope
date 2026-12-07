@@ -130,6 +130,7 @@
     <string name="widget_containers_title">CONTAINERS</string>
     <string name="widget_containers_title_compact">CONTAINERS</string>
     <string name="widget_containers_subtitle">%1$d RUNNING  •  %2$d TOTAL</string>
+    <string name="widget_containers_subtitle_unhealthy">%1$d RUNNING  •  %2$d TOTAL  •  %3$d UNHEALTHY</string>
     <string name="widget_containers_subtitle_compact">%1$d/%2$d RUNNING</string>
     <string name="widget_containers_status_healthy">NOMINAL</string>
     <string name="widget_containers_status_degraded">ATTENTION</string>

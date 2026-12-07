@@ -40,9 +40,9 @@ import io.buszi.nascope.resources.widget_containers_status_critical
 import io.buszi.nascope.resources.widget_containers_status_degraded
 import io.buszi.nascope.resources.widget_containers_status_healthy
 import io.buszi.nascope.resources.widget_containers_stopped_label
-import io.buszi.nascope.resources.widget_containers_unhealthy_label
 import io.buszi.nascope.resources.widget_containers_subtitle
 import io.buszi.nascope.resources.widget_containers_subtitle_compact
+import io.buszi.nascope.resources.widget_containers_subtitle_unhealthy
 import io.buszi.nascope.resources.widget_containers_title
 import io.buszi.nascope.resources.widget_containers_title_compact
 import io.buszi.nascope.resources.widget_overflow_more
@@ -95,7 +95,15 @@ fun ContainersWidget(
         val isWide = maxWidth >= 330.dp
         val isFixedHeight = constraints.hasBoundedHeight
 
-        val subtitleText = if (isWide) {
+        // Unhealthy containers are counted in the subtitle: a fourth pill does not fit on a phone.
+        val subtitleText = if (isWide && viewState.unhealthyCount > 0) {
+            stringResource(
+                Res.string.widget_containers_subtitle_unhealthy,
+                viewState.runningCount,
+                viewState.totalCount,
+                viewState.unhealthyCount,
+            )
+        } else if (isWide) {
             stringResource(
                 Res.string.widget_containers_subtitle,
                 viewState.runningCount,
@@ -159,7 +167,7 @@ private fun ContainersContent(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceMd),
     ) {
-        // Section 1: Summary Counts (Running / Paused / Stopped, and Unhealthy while any is)
+        // Section 1: Summary Counts (Running / Paused / Stopped)
         CountsSummarySection(viewState = viewState)
 
         // Section 2: Container List (preview top 3 when collapsed, all when expanded)
@@ -299,16 +307,6 @@ private fun CountsSummarySection(
             accentColor = if (viewState.stoppedCount > 0) AppTheme.colors.critical else AppTheme.colors.textMuted,
             modifier = Modifier.weight(1f),
         )
-
-        // Only while one fails: on most hosts, and on those without healthchecks, it would always read 0.
-        if (viewState.unhealthyCount > 0) {
-            CountPillCard(
-                label = stringResource(Res.string.widget_containers_unhealthy_label),
-                count = viewState.unhealthyCount,
-                accentColor = AppTheme.colors.degraded,
-                modifier = Modifier.weight(1f),
-            )
-        }
     }
 }
 
