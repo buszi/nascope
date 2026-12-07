@@ -11,7 +11,7 @@ import kotlinx.coroutines.CancellationException
 import io.ktor.client.statement.bodyAsText
 
 internal sealed interface GlancesHttpResult {
-    /** [body] is only read for a 200; it is empty for every other status. */
+    /** [body] is only read for a 200 and a 404 (Glances 5 says there which plugin is missing); empty otherwise. */
     data class Response(val status: HttpStatusCode, val body: String) : GlancesHttpResult
     data class Failed(val failure: ConnectionFailure) : GlancesHttpResult
 }
@@ -36,7 +36,9 @@ internal suspend fun HttpClient.glancesGet(url: String, credentials: ServerCrede
     } catch (e: Exception) {
         return GlancesHttpResult.Failed(e.toConnectionFailure())
     }
-    if (response.status != HttpStatusCode.OK) return GlancesHttpResult.Response(response.status, "")
+    if (response.status != HttpStatusCode.OK && response.status != HttpStatusCode.NotFound) {
+        return GlancesHttpResult.Response(response.status, "")
+    }
     val body = try {
         response.bodyAsText()
     } catch (e: CancellationException) {

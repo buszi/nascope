@@ -19,6 +19,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifySequence
 import io.mockk.mockk
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -44,6 +45,32 @@ class TestConnectionUseCaseImplTest {
         )
     }
 
+    /** Every test talks to a server older than Glances 5 unless it says otherwise. */
+    @BeforeTest
+    fun stubNoGlances5() {
+        coEvery { client.fetchStatus(any(), GlancesApiVersion.V5, any()) } returns ConnectionFailure.NotGlances
+    }
+
+    @Test
+    fun testConnectionUseCaseSucceedsForGlances5WithoutProbingOlderVersions() = runTest {
+        turbineScope {
+            coEvery { client.fetchStatus(address, GlancesApiVersion.V5, null) } returns null
+            coEvery { client.verifyAccess(address, GlancesApiVersion.V5, null, null) } returns null
+
+            val eventTurbine = useCase(address, credentials = null, existingProfileId = null, trustedCertificate = null).testIn(this)
+            runCurrent()
+
+            assertEquals(
+                reachHostPassed + detectGlancesPassed + authenticatePassed + Event.Succeeded(GlancesApiVersion.V5),
+                eventTurbine.awaitItemsUntilComplete(),
+            )
+            coVerifySequence {
+                client.fetchStatus(address, GlancesApiVersion.V5, null)
+                client.verifyAccess(address, GlancesApiVersion.V5, null, null)
+            }
+        }
+    }
+
     @Test
     fun testConnectionUseCaseSucceedsForGlances4() = runTest {
         turbineScope {
@@ -58,6 +85,7 @@ class TestConnectionUseCaseImplTest {
                 eventTurbine.awaitItemsUntilComplete(),
             )
             coVerifySequence {
+                client.fetchStatus(address, GlancesApiVersion.V5, null)
                 client.fetchStatus(address, GlancesApiVersion.V4, null)
                 client.verifyAccess(address, GlancesApiVersion.V4, null, null)
             }
@@ -79,6 +107,7 @@ class TestConnectionUseCaseImplTest {
                 eventTurbine.awaitItemsUntilComplete(),
             )
             coVerifySequence {
+                client.fetchStatus(address, GlancesApiVersion.V5, null)
                 client.fetchStatus(address, GlancesApiVersion.V4, null)
                 client.fetchStatus(address, GlancesApiVersion.V3, null)
                 client.verifyAccess(address, GlancesApiVersion.V3, null, null)
@@ -107,7 +136,7 @@ class TestConnectionUseCaseImplTest {
     fun testConnectionUseCaseFailsReachHostOnEveryTransportFailure() = runTest {
         turbineScope {
             transportFailures.forEach { failure ->
-                coEvery { client.fetchStatus(address, GlancesApiVersion.V4, null) } returns failure
+                coEvery { client.fetchStatus(address, GlancesApiVersion.V5, null) } returns failure
 
                 val eventTurbine = useCase(address, credentials = null, existingProfileId = null, trustedCertificate = null).testIn(this)
                 runCurrent()
@@ -120,7 +149,8 @@ class TestConnectionUseCaseImplTest {
                     eventTurbine.awaitItemsUntilComplete(),
                 )
             }
-            coVerify(exactly = transportFailures.size) { client.fetchStatus(address, GlancesApiVersion.V4, null) }
+            coVerify(exactly = transportFailures.size) { client.fetchStatus(address, GlancesApiVersion.V5, null) }
+            coVerify(exactly = 0) { client.fetchStatus(address, GlancesApiVersion.V4, any()) }
             coVerify(exactly = 0) { client.verifyAccess(any(), any(), any(), any()) }
         }
     }
@@ -137,6 +167,7 @@ class TestConnectionUseCaseImplTest {
 
             assertEquals(Event.Succeeded(GlancesApiVersion.V3), eventTurbine.awaitItemsUntilComplete().last())
             coVerifySequence {
+                client.fetchStatus(address, GlancesApiVersion.V5, fingerprint)
                 client.fetchStatus(address, GlancesApiVersion.V4, fingerprint)
                 client.fetchStatus(address, GlancesApiVersion.V3, fingerprint)
                 client.verifyAccess(address, GlancesApiVersion.V3, credentials, fingerprint)

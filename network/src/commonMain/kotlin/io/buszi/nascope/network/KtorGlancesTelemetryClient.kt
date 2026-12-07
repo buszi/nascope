@@ -47,7 +47,14 @@ import io.buszi.nascope.network.telemetry.v4.parseV4Containers
 import io.buszi.nascope.network.telemetry.v4.parseV4DiskIo
 import io.buszi.nascope.network.telemetry.v4.parseV4Network
 import io.buszi.nascope.network.telemetry.v4.parseV4Processes
+import io.buszi.nascope.network.telemetry.v5.parseV5Alerts
+import io.buszi.nascope.network.telemetry.v5.parseV5DiskIo
+import io.buszi.nascope.network.telemetry.v5.parseV5Network
+import io.buszi.nascope.network.telemetry.v5.parseV5Plugins
 import io.ktor.http.HttpStatusCode
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.koin.core.annotation.Single
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -58,7 +65,7 @@ internal class KtorGlancesTelemetryClient(
 ) : GlancesTelemetryClient {
 
     override suspend fun fetchPlugins(server: ServerConnection): Result<Set<String>, TelemetryFailure> =
-        get(server, "pluginslist", ::parsePlugins)
+        get(server, "pluginslist", versioned(server, ::parsePlugins, ::parsePlugins, ::parseV5Plugins))
 
     override suspend fun fetchSystem(server: ServerConnection): Result<SystemInfo, TelemetryFailure> =
         get(server, "system", ::parseSystem)
@@ -88,24 +95,24 @@ internal class KtorGlancesTelemetryClient(
         get(server, "fs", ::parseFileSystems)
 
     override suspend fun fetchDiskIo(server: ServerConnection): Result<List<DiskIoRate>, TelemetryFailure> =
-        get(server, "diskio", versioned(server, ::parseV3DiskIo, ::parseV4DiskIo))
+        get(server, "diskio", versioned(server, ::parseV3DiskIo, ::parseV4DiskIo, ::parseV5DiskIo))
 
     override suspend fun fetchNetworkInterfaces(
         server: ServerConnection,
     ): Result<List<NetworkInterfaceUsage>, TelemetryFailure> =
-        get(server, "network", versioned(server, ::parseV3Network, ::parseV4Network))
+        get(server, "network", versioned(server, ::parseV3Network, ::parseV4Network, ::parseV5Network))
 
     override suspend fun fetchSensors(server: ServerConnection): Result<List<SensorReading>, TelemetryFailure> =
         get(server, "sensors", ::parseSensors)
 
     override suspend fun fetchContainers(server: ServerConnection): Result<List<ContainerUsage>, TelemetryFailure> =
-        get(server, "containers", versioned(server, ::parseV3Containers, ::parseV4Containers))
+        get(server, "containers", versioned(server, ::parseV3Containers, ::parseV4Containers, ::parseV4Containers))
 
     override suspend fun fetchGpus(server: ServerConnection): Result<List<GpuUsage>, TelemetryFailure> =
         get(server, "gpu", ::parseGpus)
 
     override suspend fun fetchAlerts(server: ServerConnection): Result<List<GlancesAlert>, TelemetryFailure> =
-        get(server, "alert", ::parseAlerts)
+        get(server, "alert", versioned(server, ::parseAlerts, ::parseAlerts, ::parseV5Alerts))
 
     override suspend fun fetchServerTime(server: ServerConnection): Result<Instant, TelemetryFailure> =
         get(server, "now", ::parseServerTime)
@@ -114,18 +121,21 @@ internal class KtorGlancesTelemetryClient(
         get(server, "processcount", ::parseProcessCount)
 
     override suspend fun fetchProcesses(server: ServerConnection): Result<List<ProcessUsage>, TelemetryFailure> =
-        get(server, "processlist", versioned(server, ::parseV3Processes, ::parseV4Processes))
+        get(server, "processlist", versioned(server, ::parseV3Processes, ::parseV4Processes, ::parseV4Processes))
 
     override suspend fun fetchPrograms(server: ServerConnection): Result<List<ProgramUsage>, TelemetryFailure> =
         get(server, "programlist", ::parsePrograms)
 
+    /** Glances 5 kept the Glances 4 item fields of containers and processes, so those pass the v4 parser twice. */
     private fun <T> versioned(
         server: ServerConnection,
         v3: (String) -> Result<T, TelemetryFailure>,
         v4: (String) -> Result<T, TelemetryFailure>,
+        v5: (String) -> Result<T, TelemetryFailure>,
     ): (String) -> Result<T, TelemetryFailure> = when (server.apiVersion) {
         GlancesApiVersion.V3 -> v3
         GlancesApiVersion.V4 -> v4
+        GlancesApiVersion.V5 -> v5
     }
 
     private suspend fun <T> get(
@@ -140,10 +150,23 @@ internal class KtorGlancesTelemetryClient(
                 HttpStatusCode.OK -> parse(result.body)
                 HttpStatusCode.Unauthorized -> Err(TelemetryFailure.Connection(ConnectionFailure.Unauthorized))
                 HttpStatusCode.BadRequest -> Err(TelemetryFailure.PluginUnavailable)
-                // The whole API is missing: a wrong host, port or API version, not one absent plugin.
-                HttpStatusCode.NotFound -> Err(TelemetryFailure.Connection(ConnectionFailure.NotGlances))
+                // Glances 5 answers a 404 that names the plugin when only that plugin is missing. Any other 404:
+                // the whole API is missing, a wrong host, port or API version.
+                HttpStatusCode.NotFound ->
+                    if (isMissingPlugin(result.body)) Err(TelemetryFailure.PluginUnavailable)
+                    else Err(TelemetryFailure.Connection(ConnectionFailure.NotGlances))
                 else -> Err(TelemetryFailure.Connection(ConnectionFailure.Unexpected("HTTP ${result.status.value}")))
             }
         }
     }
+}
+
+/** Glances 5's answer for a plugin the server does not run: `{"detail": "Plugin 'raid' not found"}`. */
+private fun isMissingPlugin(body: String): Boolean {
+    val detail = try {
+        (Json.parseToJsonElement(body) as? JsonObject)?.get("detail") as? JsonPrimitive
+    } catch (_: Exception) {
+        null
+    }
+    return detail?.takeIf { it.isString }?.content?.startsWith("Plugin '") == true
 }

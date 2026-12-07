@@ -15,6 +15,7 @@ import io.buszi.nascope.domain.model.connection.ServerProfileId
 import io.buszi.nascope.domain.model.connection.ServerProtocol
 import io.buszi.nascope.network.GlancesConnectionClient
 import io.buszi.nascope.storage.SecretStore
+import io.buszi.nascope.storage.ServerProfileStore
 import io.buszi.nascope.test.TestCoroutineRule
 import io.buszi.nascope.test.cancelAndConsumeItems
 import io.mockk.coEvery
@@ -44,6 +45,7 @@ class ObserveConnectionStatusUseCaseImplTest {
     private val observeSession = mockk<ObserveSessionUseCase>()
     private val client = mockk<GlancesConnectionClient>()
     private val secretStore = mockk<SecretStore>()
+    private val profileStore = mockk<ServerProfileStore>(relaxUnitFun = true)
     private val appForegroundState = FakeAppForegroundState(initial = true)
     private val applicationScope = CoroutineScope(SupervisorJob() + coroutineRule.dispatcher)
 
@@ -52,6 +54,7 @@ class ObserveConnectionStatusUseCaseImplTest {
             observeSession = observeSession,
             client = client,
             secretStore = secretStore,
+            profileStore = profileStore,
             appForegroundState = appForegroundState,
             applicationScope = applicationScope,
             dispatcher = coroutineRule.dispatcher,
@@ -361,6 +364,75 @@ class ObserveConnectionStatusUseCaseImplTest {
                 listOf(Status.Connecting, Status.Online, Status.Offline(ConnectionFailure.Timeout)),
                 statusTurbine.cancelAndConsumeItems(),
             )
+        }
+    }
+
+    @Test
+    fun observeConnectionStatusUseCaseSavesTheNewApiVersionWhenTheServerWasUpgraded() = runTest {
+        turbineScope {
+            every { observeSession() } returns MutableStateFlow(Session.Connected(openProfile))
+            coEvery { client.verifyAccess(openProfile.address, GlancesApiVersion.V4, null, null) } returns
+                ConnectionFailure.NotGlances
+            coEvery { client.fetchStatus(openProfile.address, GlancesApiVersion.V5, null) } returns null
+            coEvery { client.verifyAccess(openProfile.address, GlancesApiVersion.V5, null, null) } returns null
+
+            val statusTurbine = useCase().testIn(this)
+            runCurrent()
+            advanceTimeBy(20_000)
+            runCurrent()
+
+            // No offline flash: the saved profile restarts the loop through the session.
+            assertEquals(listOf(Status.Connecting), statusTurbine.cancelAndConsumeItems())
+            coVerify(exactly = 1) { profileStore.upsert(openProfile.copy(apiVersion = GlancesApiVersion.V5)) }
+            coVerify(exactly = 0) { client.fetchStatus(any(), GlancesApiVersion.V4, any()) }
+        }
+    }
+
+    @Test
+    fun observeConnectionStatusUseCaseFallsBackToAnOlderVersionOnlyWhenItGrantsAccess() = runTest {
+        turbineScope {
+            every { observeSession() } returns MutableStateFlow(Session.Connected(protectedProfile))
+            coEvery { secretStore.get(protectedProfile.id) } returns "secret"
+            val credentials = ServerCredentials("glances", "secret")
+            val address = protectedProfile.address
+            coEvery { client.verifyAccess(address, GlancesApiVersion.V3, credentials, null) } returns
+                ConnectionFailure.NotGlances
+            // Glances 5 answers but refuses the stored credentials; Glances 4 answers and accepts them.
+            coEvery { client.fetchStatus(address, GlancesApiVersion.V5, null) } returns null
+            coEvery { client.verifyAccess(address, GlancesApiVersion.V5, credentials, null) } returns
+                ConnectionFailure.Unauthorized
+            coEvery { client.fetchStatus(address, GlancesApiVersion.V4, null) } returns null
+            coEvery { client.verifyAccess(address, GlancesApiVersion.V4, credentials, null) } returns null
+
+            val statusTurbine = useCase().testIn(this)
+            runCurrent()
+
+            assertEquals(listOf(Status.Connecting), statusTurbine.cancelAndConsumeItems())
+            coVerify(exactly = 1) { profileStore.upsert(protectedProfile.copy(apiVersion = GlancesApiVersion.V4)) }
+        }
+    }
+
+    @Test
+    fun observeConnectionStatusUseCaseStaysOfflineAndKeepsTheProfileWhenNoVersionAnswers() = runTest {
+        turbineScope {
+            every { observeSession() } returns MutableStateFlow(Session.Connected(openProfile))
+            coEvery { client.verifyAccess(openProfile.address, GlancesApiVersion.V4, null, null) } returns
+                ConnectionFailure.NotGlances
+            coEvery { client.fetchStatus(openProfile.address, any(), null) } returns ConnectionFailure.NotGlances
+
+            val statusTurbine = useCase().testIn(this)
+            runCurrent()
+            advanceTimeBy(5_000)
+            runCurrent()
+
+            assertEquals(
+                listOf(Status.Connecting, Status.Offline(ConnectionFailure.NotGlances)),
+                statusTurbine.cancelAndConsumeItems(),
+            )
+            coVerify(exactly = 2) { client.fetchStatus(openProfile.address, GlancesApiVersion.V5, null) }
+            coVerify(exactly = 2) { client.fetchStatus(openProfile.address, GlancesApiVersion.V3, null) }
+            coVerify(exactly = 0) { client.fetchStatus(any(), GlancesApiVersion.V4, any()) }
+            coVerify(exactly = 0) { profileStore.upsert(any()) }
         }
     }
 

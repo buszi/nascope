@@ -2,7 +2,6 @@ package io.buszi.nascope.network.telemetry
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
-import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getOrElse
 import io.buszi.nascope.domain.model.telemetry.AlertState
@@ -25,6 +24,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.days
@@ -46,9 +46,14 @@ internal fun parseSystem(body: String): Result<SystemInfo, TelemetryFailure> =
 
 private val UPTIME_REGEX = Regex("""^(?:(\d+) days?, )?(\d+):(\d{2}):(\d{2})""")
 
-/** Accepts `"0:03:14"` and `"2 days, 4:05:06"`. */
+/** Accepts `"0:03:14"` and `"2 days, 4:05:06"` (Glances 3 and 4) and `{"seconds": 1687430}` (Glances 5). */
 internal fun parseUptime(body: String): Result<Duration, TelemetryFailure> {
     val root = parseRoot(body).getOrElse { return Err(it) }
+    if (root is JsonObject) {
+        val seconds = (root["seconds"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }
+            ?: return invalid("No uptime seconds")
+        return Ok(seconds.seconds)
+    }
     val text = (root as? JsonPrimitive)?.takeIf { it.isString }?.content
         ?: return invalid("Expected a JSON string")
     val match = UPTIME_REGEX.find(text.trim()) ?: return invalid("Unrecognised uptime: $text")

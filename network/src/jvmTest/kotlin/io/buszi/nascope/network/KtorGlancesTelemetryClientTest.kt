@@ -63,7 +63,17 @@ class KtorGlancesTelemetryClientTest {
         Call("processlist", "processlist") { c, s -> c.fetchProcesses(s) },
     )
 
-    private fun versions() = listOf(GlancesApiVersion.V3 to "v3-docker", GlancesApiVersion.V4 to "v4-docker")
+    private fun versions() = listOf(
+        GlancesApiVersion.V3 to "v3-docker",
+        GlancesApiVersion.V4 to "v4-docker",
+        GlancesApiVersion.V5 to "v5-nas",
+    )
+
+    private fun fixtureFor(dir: String, call: Call): String = when {
+        call.plugin == "sensors" && dir == "v4-docker" -> "sensors-docker"
+        call.plugin == "sensors" && dir == "v5-nas" -> "sensors"
+        else -> call.fixture
+    }
 
     private class Harness(handler: suspend io.ktor.client.engine.mock.MockRequestHandleScope.(HttpRequestData) -> io.ktor.client.request.HttpResponseData) {
         val requests = mutableListOf<HttpRequestData>()
@@ -91,7 +101,7 @@ class KtorGlancesTelemetryClientTest {
         for ((version, dir) in versions()) for (call in calls) {
             val harness = Harness { request ->
                 respond(
-                    Fixtures.read(dir, if (call.plugin == "sensors" && dir == "v4-docker") "sensors-docker" else call.fixture),
+                    Fixtures.read(dir, fixtureFor(dir, call)),
                     HttpStatusCode.OK,
                     headersOf(HttpHeaders.ContentType, "application/json"),
                 )
@@ -138,6 +148,26 @@ class KtorGlancesTelemetryClientTest {
             val result = responding(HttpStatusCode.NotFound).client.fetchCpu(connection(version))
             assertEquals(TelemetryFailure.Connection(ConnectionFailure.NotGlances), result.getError())
         }
+    }
+
+    @Test
+    fun notFoundNamingThePluginMapsToPluginUnavailableOnGlances5() = runTest {
+        val missing = responding(HttpStatusCode.NotFound, """{"detail":"Plugin 'raid' not found"}""")
+            .client.fetchSensors(connection(GlancesApiVersion.V5))
+        assertEquals(TelemetryFailure.PluginUnavailable, missing.getError())
+        val wrongPath = responding(HttpStatusCode.NotFound, """{"detail":"Not Found"}""")
+            .client.fetchSensors(connection(GlancesApiVersion.V5))
+        assertEquals(TelemetryFailure.Connection(ConnectionFailure.NotGlances), wrongPath.getError())
+    }
+
+    @Test
+    fun pluginsOfGlances5IncludeTheAlertRouteItNoLongerLists() = runTest {
+        val plugins = responding(HttpStatusCode.OK, Fixtures.read("v5-nas", "pluginslist"))
+            .client.fetchPlugins(connection(GlancesApiVersion.V5)).getOrElse { fail("$it") }
+        assertTrue("alert" in plugins && "cpu" in plugins && "programlist" in plugins)
+        val v4 = responding(HttpStatusCode.OK, """["cpu"]""")
+            .client.fetchPlugins(connection(GlancesApiVersion.V4)).getOrElse { fail("$it") }
+        assertEquals(setOf("cpu"), v4)
     }
 
     @Test

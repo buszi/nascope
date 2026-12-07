@@ -37,24 +37,26 @@ internal class TestConnectionUseCaseImpl(
         val authenticate = TestConnectionUseCase.Step.Authenticate
 
         emit(TestConnectionUseCase.Event.StepStarted(reach))
-        val v4 = client.fetchStatus(address, GlancesApiVersion.V4, trustedCertificate)
-        if (v4 != null && v4.isTransportFailure()) {
-            emit(TestConnectionUseCase.Event.Failed(reach, v4))
+        val v5 = client.fetchStatus(address, GlancesApiVersion.V5, trustedCertificate)
+        if (v5 != null && v5.isTransportFailure()) {
+            emit(TestConnectionUseCase.Event.Failed(reach, v5))
             return@flow
         }
         emit(TestConnectionUseCase.Event.StepPassed(reach))
 
         emit(TestConnectionUseCase.Event.StepStarted(detect))
-        val apiVersion = if (v4 == null) {
-            GlancesApiVersion.V4
-        } else {
-            val v3 = client.fetchStatus(address, GlancesApiVersion.V3, trustedCertificate)
-            // A password-protected Glances 3 also protects its status endpoint, so 401 still means "found".
-            if (v3 != null && v3 != ConnectionFailure.Unauthorized) {
-                emit(TestConnectionUseCase.Event.Failed(detect, v3))
-                return@flow
+        val apiVersion = when {
+            v5 == null -> GlancesApiVersion.V5
+            client.fetchStatus(address, GlancesApiVersion.V4, trustedCertificate) == null -> GlancesApiVersion.V4
+            else -> {
+                val v3 = client.fetchStatus(address, GlancesApiVersion.V3, trustedCertificate)
+                // A password-protected Glances 3 also protects its status endpoint, so 401 still means "found".
+                if (v3 != null && v3 != ConnectionFailure.Unauthorized) {
+                    emit(TestConnectionUseCase.Event.Failed(detect, v3))
+                    return@flow
+                }
+                GlancesApiVersion.V3
             }
-            GlancesApiVersion.V3
         }
         emit(TestConnectionUseCase.Event.StepPassed(detect))
 

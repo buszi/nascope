@@ -8,7 +8,6 @@ import io.buszi.nascope.domain.model.connection.ServerCredentials
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 import org.koin.core.annotation.Single
 
 @Single
@@ -21,11 +20,14 @@ internal class KtorGlancesConnectionClient(
         apiVersion: GlancesApiVersion,
         trustedCertificate: CertificateFingerprint?,
     ): ConnectionFailure? = call(
-        url = address.apiUrl(apiVersion, STATUS_ENDPOINT),
+        url = address.statusUrl(apiVersion),
         credentials = null,
         trustedCertificate = trustedCertificate,
     ) { body ->
-        isGlancesStatus(body)
+        when (apiVersion) {
+            GlancesApiVersion.V3, GlancesApiVersion.V4 -> isGlancesStatus(body)
+            GlancesApiVersion.V5 -> isGlances5Status(body)
+        }
     }
 
     override suspend fun verifyAccess(
@@ -54,7 +56,6 @@ internal class KtorGlancesConnectionClient(
     }
 
     private companion object {
-        const val STATUS_ENDPOINT = "status"
         const val PROTECTED_ENDPOINT = "pluginslist"
     }
 }
@@ -64,10 +65,17 @@ internal class KtorGlancesConnectionClient(
  */
 private fun isGlancesStatus(body: String): Boolean {
     if (body.trim() == "Active") return true
-    val json = try {
-        Json.parseToJsonElement(body)
-    } catch (_: Exception) {
-        return false
-    }
-    return json is JsonObject && "version" in json.jsonObject
+    return "version" in (body.toJsonObjectOrNull() ?: return false)
+}
+
+/**
+ * Glances 5 answers `{"status": "ok", "version": "5", "glances_version": "5.0.0", ...}`. Its status check sits at
+ * the root (`/status`), where any service could answer, so it takes the Glances-specific key to count.
+ */
+private fun isGlances5Status(body: String): Boolean = "glances_version" in (body.toJsonObjectOrNull() ?: return false)
+
+private fun String.toJsonObjectOrNull(): JsonObject? = try {
+    Json.parseToJsonElement(this) as? JsonObject
+} catch (_: Exception) {
+    null
 }

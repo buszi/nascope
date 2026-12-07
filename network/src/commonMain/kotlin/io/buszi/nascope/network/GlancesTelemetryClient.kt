@@ -25,7 +25,7 @@ import kotlin.time.Instant
 
 /** One function is one Glances plugin endpoint. No retries, no caching, no combining of plugins. */
 interface GlancesTelemetryClient {
-    /** `pluginslist`: the names of the plugins the server runs (served by API v3 and v4 alike). */
+    /** `pluginslist`: the plugins the server runs; on Glances 5 plus `alert`, which it no longer lists. */
     suspend fun fetchPlugins(server: ServerConnection): Result<Set<String>, TelemetryFailure>
     suspend fun fetchSystem(server: ServerConnection): Result<SystemInfo, TelemetryFailure>
     suspend fun fetchUptime(server: ServerConnection): Result<Duration, TelemetryFailure>
@@ -48,6 +48,6 @@ interface GlancesTelemetryClient {
     suspend fun fetchServerTime(server: ServerConnection): Result<Instant, TelemetryFailure>
     suspend fun fetchProcessCount(server: ServerConnection): Result<ProcessCount, TelemetryFailure>
     suspend fun fetchProcesses(server: ServerConnection): Result<List<ProcessUsage>, TelemetryFailure>
-    /** The `programlist` plugin: processes grouped by program. Glances 4 only; `PluginUnavailable` elsewhere. */
+    /** The `programlist` plugin: processes grouped by program. Glances 4 and 5; `PluginUnavailable` on Glances 3. */
     suspend fun fetchPrograms(server: ServerConnection): Result<List<ProgramUsage>, TelemetryFailure>
 }

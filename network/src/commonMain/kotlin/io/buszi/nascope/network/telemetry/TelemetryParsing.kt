@@ -52,16 +52,25 @@ internal fun <D, M : Any> decodeObject(
     return Ok(model)
 }
 
-/** Decodes a JSON array element by element: elements that fail to decode or map are skipped. */
+/**
+ * Decodes a JSON array element by element: elements that fail to decode or map are skipped. Glances 5 wraps its
+ * lists as `{"data": [...], "_key": ..., ...}`; the array inside is read the same way.
+ */
 internal fun <D, M : Any> parseList(
     body: String,
     serializer: KSerializer<D>,
     map: (D) -> M?,
 ): Result<List<M>, TelemetryFailure> {
     val root = parseRoot(body).getOrElse { return Err(it) }
-    if (root !is JsonArray) return invalid("Expected a JSON array")
-    return Ok(decodeItems(root, serializer, map))
+    val array = when (root) {
+        is JsonArray -> root
+        is JsonObject -> root[LIST_DATA_KEY] as? JsonArray ?: return invalid("Expected a JSON array")
+        else -> return invalid("Expected a JSON array")
+    }
+    return Ok(decodeItems(array, serializer, map))
 }
+
+private const val LIST_DATA_KEY = "data"
 
 internal fun <D, M : Any> decodeItems(
     array: JsonArray,

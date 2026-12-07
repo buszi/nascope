@@ -1,0 +1,1 @@
+{"total": 8059043840, "available": 3333660672, "percent": 58.6, "used": 4725383168, "free": 399474688, "active": 2267049984, "inactive": 3363008512, "buffers": 11141120, "cached": 3889131520, "shared": 195309568, "slab": 396337152, "time_since_update": 2.0230925609357655, "_show_available": false, "_levels": {"percent": {"level": "careful", "prominent": true}}}

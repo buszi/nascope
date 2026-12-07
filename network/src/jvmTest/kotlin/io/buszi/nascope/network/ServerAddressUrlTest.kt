@@ -21,6 +21,14 @@ class ServerAddressUrlTest {
     }
 
     @Test
+    fun statusOfGlances5IsAtTheRootAndOfOlderVersionsUnderTheApi() {
+        val address = ServerAddress(ServerProtocol.Https, "glances.example.org", 443)
+        assertEquals("https://glances.example.org:443/status", address.statusUrl(GlancesApiVersion.V5))
+        assertEquals("https://glances.example.org:443/api/4/status", address.statusUrl(GlancesApiVersion.V4))
+        assertEquals("https://glances.example.org:443/api/3/status", address.statusUrl(GlancesApiVersion.V3))
+    }
+
+    @Test
     fun bracketsIpv6Literal() {
         val url = ServerAddress(ServerProtocol.Http, "fe80::1", 61208).apiUrl(GlancesApiVersion.V4, "status")
         assertEquals("http://[fe80::1]:61208/api/4/status", url)

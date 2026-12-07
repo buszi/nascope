@@ -34,6 +34,21 @@ class KtorGlancesConnectionClientTest {
     }
 
     @Test
+    fun fetchStatusAcceptsGlances5StatusOnlyWithItsGlancesVersion() = runTest {
+        val glances5 = GlancesTestClient.responding(
+            HttpStatusCode.OK,
+            """{"status":"ok","version":"5","glances_version":"5.0.0","history":true}""",
+        )
+        assertNull(glances5.client.fetchStatus(ADDRESS, GlancesApiVersion.V5, trustedCertificate = null))
+        // `/status` sits at the root, where any service may answer with a version of its own.
+        assertEquals(
+            ConnectionFailure.NotGlances,
+            GlancesTestClient.responding(HttpStatusCode.OK, """{"status":"ok","version":"2.1"}""")
+                .client.fetchStatus(ADDRESS, GlancesApiVersion.V5, trustedCertificate = null),
+        )
+    }
+
+    @Test
     fun fetchStatusAcceptsGlances3ActiveText() = runTest {
         val test = GlancesTestClient.responding(HttpStatusCode.OK, "Active")
         assertNull(test.client.fetchStatus(ADDRESS, GlancesApiVersion.V3, trustedCertificate = null))
@@ -57,10 +72,11 @@ class KtorGlancesConnectionClientTest {
     fun fetchStatusUsesVersionedPathWithoutAuthorization() = runTest {
         val test = GlancesTestClient.responding(HttpStatusCode.OK, "Active")
 
+        test.client.fetchStatus(ADDRESS, GlancesApiVersion.V5, trustedCertificate = null)
         test.client.fetchStatus(ADDRESS, GlancesApiVersion.V4, trustedCertificate = null)
         test.client.fetchStatus(ADDRESS, GlancesApiVersion.V3, trustedCertificate = null)
 
-        assertEquals(listOf("/api/4/status", "/api/3/status"), test.requests.map { it.url.encodedPath })
+        assertEquals(listOf("/status", "/api/4/status", "/api/3/status"), test.requests.map { it.url.encodedPath })
         assertTrue(test.requests.all { HttpHeaders.Authorization !in it.headers })
     }
 
@@ -120,10 +136,14 @@ class KtorGlancesConnectionClientTest {
     fun verifyAccessUsesProtectedEndpointPerVersion() = runTest {
         val test = GlancesTestClient.responding(HttpStatusCode.OK, "[]")
 
+        test.client.verifyAccess(ADDRESS, GlancesApiVersion.V5, null, trustedCertificate = null)
         test.client.verifyAccess(ADDRESS, GlancesApiVersion.V4, null, trustedCertificate = null)
         test.client.verifyAccess(ADDRESS, GlancesApiVersion.V3, null, trustedCertificate = null)
 
-        assertEquals(listOf("/api/4/pluginslist", "/api/3/pluginslist"), test.requests.map { it.url.encodedPath })
+        assertEquals(
+            listOf("/api/5/pluginslist", "/api/4/pluginslist", "/api/3/pluginslist"),
+            test.requests.map { it.url.encodedPath },
+        )
     }
 
     @Test

@@ -1,0 +1,1 @@
+{"data": [{"gpu_id": "intel0", "name": "Intel GPU", "mem": 0, "proc": 0, "temperature": null, "fan_speed": null, "hide_temperature": true}], "time_since_update": 2.0650142319500446, "_levels": {"intel0": {"proc": {"level": "ok", "prominent": true}, "mem": {"level": "ok", "prominent": true}}}, "_key": "gpu_id"}
