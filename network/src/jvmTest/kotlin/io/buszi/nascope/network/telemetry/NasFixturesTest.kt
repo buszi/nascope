@@ -1,5 +1,6 @@
 package io.buszi.nascope.network.telemetry
 
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.domain.model.telemetry.SensorKind
 import io.buszi.nascope.network.telemetry.v4.parseV4Containers
@@ -80,6 +81,10 @@ class NasFixturesTest {
         assertTrue(containers.any { it.image == null })
         assertTrue(containers.any { it.image != null })
         assertEquals("8 hours", containers.first().uptimeText)
+        assertEquals(ContainerHealth.Healthy, containers.first().health)
+        assertEquals(17, containers.count { it.health == ContainerHealth.Healthy })
+        assertEquals(6, containers.count { it.health == null })
+        assertTrue(containers.all { it.startedAtEpochSeconds == null })
     }
 
     @Test

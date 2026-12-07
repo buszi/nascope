@@ -1,8 +1,8 @@
 package io.buszi.nascope.ui.common.model
 
 import androidx.compose.runtime.Immutable
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
-import io.buszi.nascope.domain.model.telemetry.ContainerUsage
 import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 
@@ -41,6 +41,23 @@ enum class ContainerStateUi {
     }
 }
 
+/** UI representation of a running container's healthcheck result. */
+@Immutable
+enum class ContainerHealthUi {
+    Healthy,
+    Unhealthy,
+    Starting,
+    ;
+
+    companion object {
+        fun from(data: ContainerHealth): ContainerHealthUi = when (data) {
+            ContainerHealth.Healthy -> Healthy
+            ContainerHealth.Unhealthy -> Unhealthy
+            ContainerHealth.Starting -> Starting
+        }
+    }
+}
+
 /**
  * UI representation of a single container instance.
  *
@@ -58,7 +75,16 @@ data class ContainerUi(
     val memoryUsageBytes: Long?,
     val memoryLimitBytes: Long? = null,
     val uptime: String? = null,
+    /** `null` when the container has no healthcheck. */
+    val health: ContainerHealthUi? = null,
 ) {
+    val isUnhealthy: Boolean
+        get() = health == ContainerHealthUi.Unhealthy
+
+    /** The status of [state]; a failing healthcheck makes a running container need attention. */
+    val status: StatusLevel
+        get() = if (isUnhealthy) maxOf(state.status, StatusLevel.Degraded) else state.status
+
     /** The id as Docker abbreviates it: the first 12 characters, so a 64-character id never crowds out the name. */
     val shortId: String
         get() = id.take(SHORT_ID_LENGTH)
@@ -76,16 +102,21 @@ data class ContainerUi(
     companion object {
         private const val SHORT_ID_LENGTH = 12
 
-        fun from(data: ContainerUsage) = ContainerUi(
-            id = data.id,
-            name = data.name,
-            image = data.image.orEmpty(),
-            state = ContainerStateUi.from(data.status),
-            cpuPercent = data.cpuPercent,
-            memoryUsageBytes = data.memoryUsageBytes,
-            memoryLimitBytes = data.memoryLimitBytes,
-            uptime = data.uptimeText,
-        )
+        /** The uptime is measured from the start time on Glances 5, and passed through as Glances formats it before. */
+        fun from(data: ObserveContainersUseCase.Container): ContainerUi {
+            val usage = data.usage
+            return ContainerUi(
+                id = usage.id,
+                name = usage.name,
+                image = usage.image.orEmpty(),
+                state = ContainerStateUi.from(usage.status),
+                cpuPercent = usage.cpuPercent,
+                memoryUsageBytes = usage.memoryUsageBytes,
+                memoryLimitBytes = usage.memoryLimitBytes,
+                uptime = data.uptime?.let { AlertUi.formatDuration(it.inWholeSeconds) } ?: usage.uptimeText,
+                health = usage.health?.let(ContainerHealthUi::from),
+            )
+        }
     }
 }
 
@@ -94,15 +125,16 @@ data class ContainerUi(
 data class ContainersUi(
     /** `Docker`, `Podman` or both; empty when Glances reports no engine: the engine tag is left out. */
     val engine: String = "",
+    /** Unhealthy containers first; otherwise in the order Glances reports them. */
     val containers: List<ContainerUi> = emptyList(),
 ) {
     companion object {
         fun from(data: ObserveContainersUseCase.Data): ContainersUi = ContainersUi(
             engine = data.containers
-                .mapNotNull { it.engine?.takeIf(String::isNotBlank) }
+                .mapNotNull { it.usage.engine?.takeIf(String::isNotBlank) }
                 .distinct()
                 .joinToString(" / ") { engine -> engine.replaceFirstChar(Char::uppercase) },
-            containers = data.containers.map(ContainerUi::from),
+            containers = data.containers.map(ContainerUi::from).sortedByDescending { it.isUnhealthy },
         )
     }
 }

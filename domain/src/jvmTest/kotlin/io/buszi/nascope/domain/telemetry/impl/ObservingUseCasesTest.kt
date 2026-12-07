@@ -2,8 +2,9 @@ package io.buszi.nascope.domain.telemetry.impl
 
 import app.cash.turbine.turbineScope
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
-import io.buszi.nascope.domain.model.telemetry.ContainerUsage
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
+import io.buszi.nascope.domain.model.telemetry.ContainerUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
 import io.buszi.nascope.domain.model.telemetry.MemoryUsage
 import io.buszi.nascope.domain.model.telemetry.CpuUsage
@@ -14,6 +15,7 @@ import io.buszi.nascope.domain.model.telemetry.SystemInfo
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.domain.model.telemetry.TelemetryState
 import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase
+import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase.Container
 import io.buszi.nascope.domain.telemetry.ObserveMemoryUseCase
 import io.buszi.nascope.domain.telemetry.ObserveProcessesUseCase
 import io.buszi.nascope.domain.telemetry.ObserveSystemOverviewUseCase
@@ -33,7 +35,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 
 class ObservingUseCasesTest {
 
@@ -51,6 +55,7 @@ class ObservingUseCasesTest {
     private val processes = MutableStateFlow<Polled<List<ProcessUsage>>>(Polled.Loading)
     private val processCount = MutableStateFlow<Polled<ProcessCount>>(Polled.Loading)
     private val processCpu = MutableStateFlow<Polled<CpuUsage>>(Polled.Loading)
+    private val serverTime = MutableStateFlow<Polled<Instant>>(Polled.Loading)
 
     init {
         every { poller.system } returns system
@@ -62,6 +67,7 @@ class ObservingUseCasesTest {
         every { poller.processes } returns processes
         every { poller.processCount } returns processCount
         every { poller.cpu } returns processCpu
+        every { poller.serverTime } returns serverTime
     }
 
     /** Drives [primary] through loading, fresh, stale and failed and returns what the use case reported. */
@@ -191,7 +197,64 @@ class ObservingUseCasesTest {
             runCurrent()
 
             assertEquals(
-                listOf(TelemetryState.Ready(ObserveContainersUseCase.Data(listOf(container)), false)),
+                listOf(TelemetryState.Ready(ObserveContainersUseCase.Data(listOf(Container(container))), false)),
+                turbine.cancelAndConsumeItems(),
+            )
+        }
+    }
+
+    @Test
+    fun containerUptimeIsMeasuredOnTheServerClock() = runTest {
+        turbineScope {
+            containers.value = Polled.Value(listOf(startedContainer, pausedContainer, exitedContainer, container), false)
+            val turbine = ObserveContainersUseCaseImpl(poller)().testIn(this)
+            runCurrent()
+            serverTime.value = Polled.Value(serverNow, isStale = false)
+            runCurrent()
+            serverTime.value = Polled.Failed(offline)
+            runCurrent()
+
+            val withoutUptime = ObserveContainersUseCase.Data(
+                listOf(Container(startedContainer), Container(pausedContainer), Container(exitedContainer), Container(container)),
+            )
+            assertEquals(
+                listOf(
+                    TelemetryState.Ready(withoutUptime, false),
+                    TelemetryState.Ready(
+                        ObserveContainersUseCase.Data(
+                            listOf(
+                                Container(startedContainer, uptime = 3.hours),
+                                Container(pausedContainer, uptime = 3.hours),
+                                // Docker keeps the last start of a stopped container: no uptime.
+                                Container(exitedContainer),
+                                // Glances 3 / 4: no start time, the formatted text stays the only uptime.
+                                Container(container),
+                            ),
+                        ),
+                        false,
+                    ),
+                    TelemetryState.Ready(withoutUptime, false),
+                ),
+                turbine.cancelAndConsumeItems(),
+            )
+        }
+    }
+
+    @Test
+    fun containerUptimeIsNeverNegative() = runTest {
+        turbineScope {
+            containers.value = Polled.Value(listOf(startedContainer), isStale = false)
+            serverTime.value = Polled.Value(Instant.fromEpochSeconds(STARTED_AT - 5), isStale = false)
+            val turbine = ObserveContainersUseCaseImpl(poller)().testIn(this)
+            runCurrent()
+
+            assertEquals(
+                listOf(
+                    TelemetryState.Ready(
+                        ObserveContainersUseCase.Data(listOf(Container(startedContainer, uptime = Duration.ZERO))),
+                        false,
+                    ),
+                ),
                 turbine.cancelAndConsumeItems(),
             )
         }
@@ -270,6 +333,16 @@ class ObservingUseCasesTest {
         private val memoryUsage = MemoryUsage(100, 40, 60, 55, 10, 5)
         private val swapUsage = SwapUsage(20, 1, 19)
         private val container = ContainerUsage("1", "web", "nginx", "docker", ContainerStatus.Running, 1f, 10, 100, "1 min")
+        private const val STARTED_AT = 1_796_518_962L
+        private val serverNow = Instant.fromEpochSeconds(STARTED_AT + 3 * 3600)
+        private val startedContainer = container.copy(
+            id = "2",
+            uptimeText = null,
+            health = ContainerHealth.Healthy,
+            startedAtEpochSeconds = STARTED_AT,
+        )
+        private val pausedContainer = startedContainer.copy(id = "3", status = ContainerStatus.Paused, health = null)
+        private val exitedContainer = startedContainer.copy(id = "4", status = ContainerStatus.Exited, health = null)
         private val process = ProcessUsage(1, "init", "root", 0.1f, 0.2f, 1024, "S", null)
         private val count = ProcessCount(100, 2, 90, 400)
     }

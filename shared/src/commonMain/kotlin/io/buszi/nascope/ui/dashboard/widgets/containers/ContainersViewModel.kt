@@ -86,7 +86,11 @@ class ContainersViewModel(
         val totalCount: Int
             get() = containers.size
 
+        /** Running containers whose healthcheck fails; they also count as running. */
+        val unhealthyCount: Int
+            get() = containers.count { it.isUnhealthy }
+
         val overallStatus: StatusLevel
-            get() = containers.maxOfOrNull { it.state.status } ?: StatusLevel.Operational
+            get() = containers.maxOfOrNull { it.status } ?: StatusLevel.Operational
     }
 }

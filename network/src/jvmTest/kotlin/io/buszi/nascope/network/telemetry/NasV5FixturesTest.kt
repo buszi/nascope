@@ -1,11 +1,12 @@
 package io.buszi.nascope.network.telemetry
 
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.domain.model.telemetry.SensorKind
 import io.buszi.nascope.network.telemetry.v4.parsePrograms
-import io.buszi.nascope.network.telemetry.v4.parseV4Containers
 import io.buszi.nascope.network.telemetry.v4.parseV4Processes
 import io.buszi.nascope.network.telemetry.v5.parseV5Alerts
+import io.buszi.nascope.network.telemetry.v5.parseV5Containers
 import io.buszi.nascope.network.telemetry.v5.parseV5DiskIo
 import io.buszi.nascope.network.telemetry.v5.parseV5Network
 import io.buszi.nascope.network.telemetry.v5.parseV5Plugins
@@ -65,13 +66,22 @@ class NasV5FixturesTest {
     }
 
     @Test
-    fun containersProcessesAndProgramsReuseTheGlances4Parsers() {
-        val containers = parseV4Containers(read("containers")).ok()
+    fun containersHaveAStartTimeAndHealth() {
+        val containers = parseV5Containers(read("containers")).ok()
         assertEquals(23, containers.size)
         assertTrue(containers.all { it.status == ContainerStatus.Running })
         assertTrue(containers.all { it.memoryUsageBytes != null && it.cpuPercent != null })
         // Glances 5 sends `started_at` instead of a formatted uptime.
         assertTrue(containers.all { it.uptimeText == null })
+        assertEquals(1796518962, containers.first().startedAtEpochSeconds)
+        // Every container started before the capture (`now`: 2026-12-07T07:13:40Z).
+        assertTrue(containers.all { it.startedAtEpochSeconds!! in 1_700_000_000..1_796_627_620 })
+        assertEquals(18, containers.count { it.health == ContainerHealth.Healthy })
+        assertEquals(5, containers.count { it.health == null })
+    }
+
+    @Test
+    fun processesAndProgramsReuseTheGlances4Parsers() {
         val processes = parseV4Processes(read("processlist")).ok()
         assertEquals(60, processes.size)
         assertTrue(processes.all { it.memoryRssBytes != null })

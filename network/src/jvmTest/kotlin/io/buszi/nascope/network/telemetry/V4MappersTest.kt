@@ -1,5 +1,6 @@
 package io.buszi.nascope.network.telemetry
 
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.network.telemetry.v4.parseV4Containers
 import io.buszi.nascope.network.telemetry.v4.parseV4DiskIo
@@ -61,6 +62,7 @@ class V4MappersTest {
         assertEquals("docker", first.engine)
         assertEquals(8319238144, first.memoryLimitBytes)
         assertEquals("33 secs", first.uptimeText)
+        assertNull(first.health)
     }
 
     @Test
@@ -74,6 +76,17 @@ class V4MappersTest {
         assertEquals(ContainerStatus.Dead, status("dead"))
         assertEquals(ContainerStatus.Running, status("Running"))
         assertEquals(ContainerStatus.Unknown, status("removing"))
+    }
+
+    @Test
+    fun containerHealthStrings() {
+        fun container(s: String) = parseV4Containers("""[{"id":"1","name":"n","status":"$s"}]""").ok().single()
+        assertEquals(ContainerHealth.Healthy, container("healthy").health)
+        assertEquals(ContainerHealth.Unhealthy, container("unhealthy").health)
+        assertEquals(ContainerHealth.Starting, container("starting").health)
+        assertEquals(ContainerStatus.Running, container("unhealthy").status)
+        assertNull(container("running").health)
+        assertNull(container("exited").health)
     }
 
     @Test

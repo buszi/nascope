@@ -96,7 +96,7 @@ class ContainersDetailsViewModel(
             get() = containers.sumOf { it.memoryUsageBytes ?: 0L }
 
         val overallStatus: StatusLevel
-            get() = containers.maxOfOrNull { it.state.status } ?: StatusLevel.Operational
+            get() = containers.maxOfOrNull { it.status } ?: StatusLevel.Operational
     }
 
     sealed interface ViewAction {

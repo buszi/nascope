@@ -5,10 +5,12 @@ import io.buszi.nascope.domain.model.telemetry.ContainerUsage
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.domain.model.telemetry.TelemetryState
 import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase
+import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase.Container
 import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase.Data
 import io.buszi.nascope.domain.telemetry.RefreshTelemetryUseCase
 import io.buszi.nascope.test.TestCoroutineRule
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
+import io.buszi.nascope.ui.common.model.ContainerHealthUi
 import io.buszi.nascope.ui.common.model.ContainerStateUi
 import io.buszi.nascope.ui.common.model.ContainerUi
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
@@ -42,7 +44,7 @@ class ContainersDetailsViewModelTest {
         ContainersDetailsViewModel(observeContainers = observeContainers, refreshTelemetry = refreshTelemetry)
     }
 
-    private fun TestScope.emit(containers: List<ContainerUsage>, stale: Boolean = false) {
+    private fun TestScope.emit(containers: List<Container>, stale: Boolean = false) {
         states.value = TelemetryState.Ready(Data(containers), stale)
         runCurrent()
     }
@@ -86,7 +88,7 @@ class ContainersDetailsViewModelTest {
         assertNull(viewModel.viewState.value.expandedContainerId)
 
         viewModel.onViewAction(OnToggleContainer("c3"))
-        emit(containers.filter { it.id != "c3" })
+        emit(containers.filter { it.usage.id != "c3" })
         assertNull(viewModel.viewState.value.expandedContainerId)
     }
 
@@ -116,11 +118,22 @@ class ContainersDetailsViewModelTest {
         assertEquals(StatusLevel.Degraded, state.overallStatus)
     }
 
+    @Test
+    fun containersDetailsViewStateNeedsAttentionWhileAHealthcheckFails() {
+        val healthy = ContainerUi("a", "a", "", ContainerStateUi.Running, null, null, health = ContainerHealthUi.Healthy)
+
+        assertEquals(StatusLevel.Operational, ViewState(containers = listOf(healthy)).overallStatus)
+        assertEquals(
+            StatusLevel.Degraded,
+            ViewState(containers = listOf(healthy, healthy.copy(id = "b", health = ContainerHealthUi.Unhealthy))).overallStatus,
+        )
+    }
+
     private companion object {
         val containers = listOf(
             ContainerUsage("a1", "web", "nginx", "docker", ContainerStatus.Running, 3.0f, 100L, 200L, "Up 1 day"),
             ContainerUsage("b2", "db", "postgres", "docker", ContainerStatus.Running, 2.0f, 200L, null, "Up 2 days"),
             ContainerUsage("c3", "job", "borg", "docker", ContainerStatus.Exited, null, null, 50L, null),
-        )
+        ).map(::Container)
     }
 }

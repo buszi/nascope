@@ -47,7 +47,6 @@ import io.buszi.nascope.resources.widget_containers_status_degraded
 import io.buszi.nascope.resources.widget_containers_status_healthy
 import io.buszi.nascope.ui.common.components.badges.StatusChip
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
-import io.buszi.nascope.ui.common.components.badges.TagChip
 import io.buszi.nascope.ui.common.components.gauges.LinearGauge
 import io.buszi.nascope.ui.common.components.inputs.SelectableChip
 import io.buszi.nascope.ui.common.model.ContainerStateUi
@@ -264,7 +263,7 @@ private fun ContainerDetailsCard(
     modifier: Modifier = Modifier,
 ) {
     val shape = AppTheme.shapes.base
-    val accent = container.state.accentColor()
+    val accent = container.accentColor()
 
     Column(
         modifier = modifier
@@ -311,7 +310,7 @@ private fun ContainerDetailsCard(
                     maxLines = 1,
                 )
             }
-            TagChip(text = container.state.label())
+            ContainerBadge(container = container)
         }
 
         Row(

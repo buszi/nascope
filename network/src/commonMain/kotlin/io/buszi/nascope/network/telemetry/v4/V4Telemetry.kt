@@ -7,6 +7,7 @@ import io.buszi.nascope.domain.model.telemetry.NetworkInterfaceUsage
 import io.buszi.nascope.domain.model.telemetry.ProcessUsage
 import io.buszi.nascope.domain.model.telemetry.ProgramUsage
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
+import io.buszi.nascope.network.telemetry.containerHealthOf
 import io.buszi.nascope.network.telemetry.containerStatusOf
 import io.buszi.nascope.network.telemetry.firstImageOrNull
 import io.buszi.nascope.network.telemetry.parseList
@@ -99,6 +100,7 @@ internal fun parseV4Containers(body: String): Result<List<ContainerUsage>, Telem
             image = d.image.firstImageOrNull(),
             engine = d.engine,
             status = containerStatusOf(d.status),
+            health = containerHealthOf(d.status),
             cpuPercent = d.cpuPercent?.toFloat(),
             memoryUsageBytes = d.memoryUsage,
             memoryLimitBytes = d.memoryLimit,

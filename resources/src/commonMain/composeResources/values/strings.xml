@@ -142,6 +142,9 @@
     <string name="widget_containers_created_label">CREATED</string>
     <string name="widget_containers_dead_label">DEAD</string>
     <string name="widget_containers_unknown_label">UNKNOWN</string>
+    <string name="widget_containers_healthy_label">HEALTHY</string>
+    <string name="widget_containers_unhealthy_label">UNHEALTHY</string>
+    <string name="widget_containers_starting_label">STARTING</string>
     <string name="widget_overflow_more">+%1$d MORE</string>
     <string name="widget_containers_expand_all">EXPAND ALL (%1$d)</string>
     <string name="widget_containers_collapse">COLLAPSE</string>

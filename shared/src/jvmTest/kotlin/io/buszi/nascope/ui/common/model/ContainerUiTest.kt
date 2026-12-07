@@ -1,12 +1,20 @@
 package io.buszi.nascope.ui.common.model
 
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.domain.model.telemetry.ContainerUsage
+import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase.Container
 import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase.Data
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class ContainerUiTest {
 
@@ -48,11 +56,62 @@ class ContainerUiTest {
 
     @Test
     fun engineLabelListsTheDistinctEnginesCapitalized() {
-        fun usage(engine: String?) = ContainerUsage("i", "n", null, engine, ContainerStatus.Running, null, null, null, null)
+        fun usage(engine: String?) = Container(ContainerUsage("i", "n", null, engine, ContainerStatus.Running, null, null, null, null))
 
         assertEquals("Docker", ContainersUi.from(Data(listOf(usage("docker"), usage("docker")))).engine)
         assertEquals("Docker / Podman", ContainersUi.from(Data(listOf(usage("docker"), usage("podman")))).engine)
         assertEquals("", ContainersUi.from(Data(listOf(usage(null)))).engine)
+    }
+
+    @Test
+    fun aFailingHealthcheckNeedsAttention() {
+        val running = container(usage = null, limit = null)
+        assertEquals(StatusLevel.Operational, running.status)
+        assertEquals(StatusLevel.Operational, running.copy(health = ContainerHealthUi.Healthy).status)
+        assertEquals(StatusLevel.Operational, running.copy(health = ContainerHealthUi.Starting).status)
+        assertEquals(StatusLevel.Degraded, running.copy(health = ContainerHealthUi.Unhealthy).status)
+        assertTrue(running.copy(health = ContainerHealthUi.Unhealthy).isUnhealthy)
+        assertFalse(running.copy(health = ContainerHealthUi.Starting).isUnhealthy)
+    }
+
+    @Test
+    fun everyDomainHealthHasAUiHealth() {
+        assertEquals(
+            ContainerHealth.entries.map { it.name },
+            ContainerHealth.entries.map { ContainerHealthUi.from(it).name },
+        )
+    }
+
+    @Test
+    fun uptimeComesFromTheStartTimeOrTheFormattedText() {
+        val glances4 = ContainerUsage("i", "n", null, null, ContainerStatus.Running, null, null, null, "8 hours")
+        val glances5 = glances4.copy(uptimeText = null, startedAtEpochSeconds = 1L, health = ContainerHealth.Healthy)
+
+        assertEquals("8 hours", ContainerUi.from(Container(glances4)).uptime)
+        assertEquals("3d 04h 05m", ContainerUi.from(Container(glances5, uptime = 3.days + 4.hours + 5.minutes)).uptime)
+        assertEquals("<1m", ContainerUi.from(Container(glances5, uptime = 12.seconds)).uptime)
+        assertNull(ContainerUi.from(Container(glances5)).uptime)
+        assertEquals(ContainerHealthUi.Healthy, ContainerUi.from(Container(glances5)).health)
+        assertNull(ContainerUi.from(Container(glances4)).health)
+    }
+
+    @Test
+    fun unhealthyContainersComeFirstAndTheRestKeepsItsOrder() {
+        fun usage(id: String, health: ContainerHealth?) =
+            Container(ContainerUsage(id, id, null, null, ContainerStatus.Running, null, null, null, null, health))
+
+        val ui = ContainersUi.from(
+            Data(
+                listOf(
+                    usage("a", ContainerHealth.Healthy),
+                    usage("b", ContainerHealth.Unhealthy),
+                    usage("c", null),
+                    usage("d", ContainerHealth.Unhealthy),
+                ),
+            ),
+        )
+
+        assertEquals(listOf("b", "d", "a", "c"), ui.containers.map { it.id })
     }
 
     @Test

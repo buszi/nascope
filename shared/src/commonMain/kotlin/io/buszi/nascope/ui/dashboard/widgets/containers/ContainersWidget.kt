@@ -40,6 +40,7 @@ import io.buszi.nascope.resources.widget_containers_status_critical
 import io.buszi.nascope.resources.widget_containers_status_degraded
 import io.buszi.nascope.resources.widget_containers_status_healthy
 import io.buszi.nascope.resources.widget_containers_stopped_label
+import io.buszi.nascope.resources.widget_containers_unhealthy_label
 import io.buszi.nascope.resources.widget_containers_subtitle
 import io.buszi.nascope.resources.widget_containers_subtitle_compact
 import io.buszi.nascope.resources.widget_containers_title
@@ -52,7 +53,6 @@ import io.buszi.nascope.ui.common.components.buttons.ButtonSize
 import io.buszi.nascope.ui.common.components.buttons.SecondaryButton
 import io.buszi.nascope.ui.common.components.metrics.MetricSize
 import io.buszi.nascope.ui.common.components.metrics.MetricValue
-import io.buszi.nascope.ui.common.model.ContainerStateUi
 import io.buszi.nascope.ui.common.model.ContainerUi
 import io.buszi.nascope.ui.common.theme.AppTheme
 import io.buszi.nascope.ui.dashboard.widgets.DashboardWidget
@@ -159,7 +159,7 @@ private fun ContainersContent(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceMd),
     ) {
-        // Section 1: Summary Counts (Running / Paused / Stopped)
+        // Section 1: Summary Counts (Running / Paused / Stopped, and Unhealthy while any is)
         CountsSummarySection(viewState = viewState)
 
         // Section 2: Container List (preview top 3 when collapsed, all when expanded)
@@ -224,7 +224,7 @@ private fun ContainerPreviewRow(
     container: ContainerUi,
     modifier: Modifier = Modifier,
 ) {
-    val statusColor = container.state.accentColor()
+    val statusColor = container.accentColor()
 
     Row(
         modifier = modifier
@@ -299,6 +299,16 @@ private fun CountsSummarySection(
             accentColor = if (viewState.stoppedCount > 0) AppTheme.colors.critical else AppTheme.colors.textMuted,
             modifier = Modifier.weight(1f),
         )
+
+        // Only while one fails: on most hosts, and on those without healthchecks, it would always read 0.
+        if (viewState.unhealthyCount > 0) {
+            CountPillCard(
+                label = stringResource(Res.string.widget_containers_unhealthy_label),
+                count = viewState.unhealthyCount,
+                accentColor = AppTheme.colors.degraded,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -399,8 +409,7 @@ private fun ContainerRowCard(
     isWide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val statusColor = container.state.accentColor()
-    val statusLabel = container.state.label()
+    val statusColor = container.accentColor()
 
     Box(
         modifier = modifier
@@ -450,7 +459,7 @@ private fun ContainerRowCard(
                     )
                 }
 
-                TagChip(text = statusLabel)
+                ContainerBadge(container = container)
             }
 
             // Line 2: Image & Uptime

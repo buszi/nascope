@@ -5,6 +5,7 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getOrElse
 import io.buszi.nascope.domain.model.telemetry.AlertState
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.CpuCoreUsage
@@ -187,7 +188,7 @@ internal fun sensorKindOf(type: String?): SensorKind = when (type) {
 }
 
 internal fun containerStatusOf(status: String?): ContainerStatus = when (status?.lowercase()) {
-    // "healthy" / "unhealthy" / "starting" are Docker health states of a running container.
+    // "healthy" / "unhealthy" / "starting" are health states of a running container: see `containerHealthOf`.
     "running", "healthy", "unhealthy", "starting" -> ContainerStatus.Running
     "paused" -> ContainerStatus.Paused
     "restarting" -> ContainerStatus.Restarting
@@ -195,6 +196,17 @@ internal fun containerStatusOf(status: String?): ContainerStatus = when (status?
     "created" -> ContainerStatus.Created
     "dead" -> ContainerStatus.Dead
     else -> ContainerStatus.Unknown
+}
+
+/**
+ * Glances reports the healthcheck of a running container in place of its status (Docker on Glances 4 and 5,
+ * Podman on 5); any other status means no healthcheck, or a container that is not running.
+ */
+internal fun containerHealthOf(status: String?): ContainerHealth? = when (status?.lowercase()) {
+    "healthy" -> ContainerHealth.Healthy
+    "unhealthy" -> ContainerHealth.Unhealthy
+    "starting" -> ContainerHealth.Starting
+    else -> null
 }
 
 /** Glances sends `[""]` for containers whose image it cannot resolve. */

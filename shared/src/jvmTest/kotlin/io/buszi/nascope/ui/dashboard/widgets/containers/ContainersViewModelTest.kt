@@ -1,15 +1,18 @@
 package io.buszi.nascope.ui.dashboard.widgets.containers
 
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.domain.model.telemetry.ContainerUsage
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.domain.model.telemetry.TelemetryState
 import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase
+import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase.Container
 import io.buszi.nascope.domain.telemetry.ObserveContainersUseCase.Data
 import io.buszi.nascope.domain.telemetry.RefreshTelemetryUseCase
 import io.buszi.nascope.test.TestCoroutineRule
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
+import io.buszi.nascope.ui.common.model.ContainerHealthUi
 import io.buszi.nascope.ui.common.model.ContainerStateUi
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
 import io.buszi.nascope.ui.dashboard.widgets.containers.ContainersViewModel.ViewAction.OnRetry
@@ -47,7 +50,7 @@ class ContainersViewModelTest {
     }
 
     private fun TestScope.emit(vararg containers: ContainerUsage, stale: Boolean = false) {
-        states.value = TelemetryState.Ready(Data(containers.toList()), stale)
+        states.value = TelemetryState.Ready(Data(containers.map(::Container)), stale)
         runCurrent()
     }
 
@@ -94,6 +97,40 @@ class ContainersViewModelTest {
         assertNull(container.uptime)
         assertEquals("", container.image)
         assertEquals("", viewModel.viewState.value.engine)
+    }
+
+    @Test
+    fun containersViewModelCountsUnhealthyContainersAndListsThemFirst() = runTest {
+        viewModel
+        emit(
+            usage("a", ContainerStatus.Running, health = ContainerHealth.Healthy),
+            usage("b", ContainerStatus.Running),
+            usage("c", ContainerStatus.Running, health = ContainerHealth.Unhealthy),
+            usage("d", ContainerStatus.Running, health = ContainerHealth.Starting),
+        )
+
+        val state = viewModel.viewState.value
+        assertEquals(listOf("c", "a", "b", "d"), state.containers.map { it.id })
+        assertEquals(
+            listOf(ContainerHealthUi.Unhealthy, ContainerHealthUi.Healthy, null, ContainerHealthUi.Starting),
+            state.containers.map { it.health },
+        )
+        assertEquals(1, state.unhealthyCount)
+        // An unhealthy container is still running.
+        assertEquals(4, state.runningCount)
+        assertEquals(StatusLevel.Degraded, state.overallStatus)
+    }
+
+    @Test
+    fun containersViewModelIsNominalWhileEveryHealthcheckPasses() = runTest {
+        viewModel
+        emit(
+            usage("a", ContainerStatus.Running, health = ContainerHealth.Healthy),
+            usage("b", ContainerStatus.Running, health = ContainerHealth.Starting),
+        )
+
+        assertEquals(0, viewModel.viewState.value.unhealthyCount)
+        assertEquals(StatusLevel.Operational, viewModel.viewState.value.overallStatus)
     }
 
     @Test
@@ -156,6 +193,7 @@ class ContainersViewModelTest {
             memory: Long? = 100L,
             uptime: String? = "Up",
             image: String? = "img",
-        ) = ContainerUsage(id, id, image, engine, status, cpu, memory, 200L, uptime)
+            health: ContainerHealth? = null,
+        ) = ContainerUsage(id, id, image, engine, status, cpu, memory, 200L, uptime, health)
     }
 }

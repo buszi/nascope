@@ -6,10 +6,14 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.map
 import io.buszi.nascope.domain.model.telemetry.AlertState
+import io.buszi.nascope.domain.model.telemetry.ContainerUsage
 import io.buszi.nascope.domain.model.telemetry.DiskIoRate
 import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.NetworkInterfaceUsage
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
+import io.buszi.nascope.network.telemetry.containerHealthOf
+import io.buszi.nascope.network.telemetry.containerStatusOf
+import io.buszi.nascope.network.telemetry.firstImageOrNull
 import io.buszi.nascope.network.telemetry.parseList
 import io.buszi.nascope.network.telemetry.parsePlugins
 import kotlinx.serialization.SerialName
@@ -20,7 +24,7 @@ import kotlin.time.Instant
 
 /**
  * Glances 5 (`/api/5`). Lists arrive wrapped in `{"data": [...]}` (unwrapped by `parseList`); the plugins whose
- * items kept their Glances 4 fields (containers, processes, programs, ...) reuse the shared or v4 parsers.
+ * items kept their Glances 4 fields (processes, programs, ...) reuse the shared or v4 parsers.
  *
  * Verified against Glances 5.0.0 on real hardware: in `diskio` and `network`, the plain fields (`read_bytes`,
  * `bytes_recv`, ...) are per-second rates, and `*_cumul` are the totals since boot.
@@ -47,6 +51,21 @@ internal data class V5NetworkDto(
     @SerialName("bytes_sent_cumul") val txTotal: Long? = null,
     /** The link speed in **bytes** per second; Glances 4's `speed` was in bits. */
     @SerialName("bytes_speed_rate_per_sec") val speedBytesPerSec: Double? = null,
+)
+
+/** Glances 4's container fields, with the formatted `uptime` replaced by `started_at`. */
+@Serializable
+internal data class V5ContainerDto(
+    val id: String? = null,
+    val name: String? = null,
+    val status: String? = null,
+    val image: List<String>? = null,
+    val engine: String? = null,
+    @SerialName("cpu_percent") val cpuPercent: Double? = null,
+    @SerialName("memory_usage") val memoryUsage: Long? = null,
+    @SerialName("memory_limit") val memoryLimit: Long? = null,
+    /** Epoch seconds on the server's clock; read as a number of any kind, so a fraction never drops the item. */
+    @SerialName("started_at") val startedAt: Double? = null,
 )
 
 internal fun parseV5DiskIo(body: String): Result<List<DiskIoRate>, TelemetryFailure> =
@@ -77,6 +96,24 @@ internal fun parseV5Network(body: String): Result<List<NetworkInterfaceUsage>, T
     }
 
 private const val BITS_PER_BYTE = 8
+
+/** A `started_at` at or before the epoch is Docker's "never started" (`0001-01-01`), not a start time. */
+internal fun parseV5Containers(body: String): Result<List<ContainerUsage>, TelemetryFailure> =
+    parseList(body, V5ContainerDto.serializer()) { d ->
+        ContainerUsage(
+            id = d.id ?: return@parseList null,
+            name = d.name ?: return@parseList null,
+            image = d.image.firstImageOrNull(),
+            engine = d.engine,
+            status = containerStatusOf(d.status),
+            health = containerHealthOf(d.status),
+            cpuPercent = d.cpuPercent?.toFloat(),
+            memoryUsageBytes = d.memoryUsage,
+            memoryLimitBytes = d.memoryLimit,
+            uptimeText = null,
+            startedAtEpochSeconds = d.startedAt?.toLong()?.takeIf { it > 0 },
+        )
+    }
 
 /** Glances 5 serves the alert log as a built-in route that `pluginslist` no longer names; it is always there. */
 internal fun parseV5Plugins(body: String): Result<Set<String>, TelemetryFailure> =

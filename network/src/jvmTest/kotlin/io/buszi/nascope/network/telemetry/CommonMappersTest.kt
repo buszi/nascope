@@ -1,5 +1,7 @@
 package io.buszi.nascope.network.telemetry
 
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
+import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.domain.model.telemetry.SensorKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -163,9 +165,19 @@ class CommonMappersTest {
 
     @Test
     fun containerStatusesIncludeDockerHealthStates() {
-        assertEquals(io.buszi.nascope.domain.model.telemetry.ContainerStatus.Running, containerStatusOf("healthy"))
-        assertEquals(io.buszi.nascope.domain.model.telemetry.ContainerStatus.Running, containerStatusOf("unhealthy"))
-        assertEquals(io.buszi.nascope.domain.model.telemetry.ContainerStatus.Running, containerStatusOf("starting"))
+        assertEquals(ContainerStatus.Running, containerStatusOf("healthy"))
+        assertEquals(ContainerStatus.Running, containerStatusOf("unhealthy"))
+        assertEquals(ContainerStatus.Running, containerStatusOf("starting"))
+    }
+
+    @Test
+    fun containerHealthIsReadFromTheStatus() {
+        assertEquals(ContainerHealth.Healthy, containerHealthOf("healthy"))
+        assertEquals(ContainerHealth.Unhealthy, containerHealthOf("Unhealthy"))
+        assertEquals(ContainerHealth.Starting, containerHealthOf("starting"))
+        assertNull(containerHealthOf("running"))
+        assertNull(containerHealthOf("exited"))
+        assertNull(containerHealthOf(null))
     }
 
     @Test

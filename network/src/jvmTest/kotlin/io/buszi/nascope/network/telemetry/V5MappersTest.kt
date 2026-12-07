@@ -1,7 +1,10 @@
 package io.buszi.nascope.network.telemetry
 
 import io.buszi.nascope.domain.model.telemetry.AlertState
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
+import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.network.telemetry.v5.parseV5Alerts
+import io.buszi.nascope.network.telemetry.v5.parseV5Containers
 import io.buszi.nascope.network.telemetry.v5.parseV5DiskIo
 import io.buszi.nascope.network.telemetry.v5.parseV5Network
 import io.buszi.nascope.network.telemetry.v5.parseV5Plugins
@@ -32,6 +35,37 @@ class V5MappersTest {
     @Test
     fun pluginsAlwaysIncludeTheAlertRoute() {
         assertEquals(setOf("cpu", "mem", "alert"), parseV5Plugins("""["cpu","mem"]""").ok())
+    }
+
+    @Test
+    fun containersReadStartedAtAndHealth() {
+        val containers = parseV5Containers(
+            """{"data":[""" +
+                """{"id":"1","name":"a","status":"healthy","image":["img:1"],"engine":"docker","cpu_percent":1.5,""" +
+                """"memory_usage":100,"memory_limit":1000,"started_at":1796518962,"created":"2026-12-06T01:02:37Z"},""" +
+                """{"id":"2","name":"b","status":"unhealthy","started_at":1796518962.75},""" +
+                """{"id":"3","name":"c","status":"starting"},""" +
+                """{"id":"4","name":"d","status":"running","started_at":null},""" +
+                """{"id":"5","name":"e","status":"exited","started_at":-62135596800},""" +
+                """{"name":"noid"}]}""",
+        ).ok()
+        assertEquals(listOf("a", "b", "c", "d", "e"), containers.map { it.name })
+        assertEquals(
+            listOf(ContainerHealth.Healthy, ContainerHealth.Unhealthy, ContainerHealth.Starting, null, null),
+            containers.map { it.health },
+        )
+        assertEquals(
+            listOf(ContainerStatus.Running, ContainerStatus.Running, ContainerStatus.Running, ContainerStatus.Running, ContainerStatus.Exited),
+            containers.map { it.status },
+        )
+        // A fraction is cut; a missing or pre-epoch `started_at` (Docker's "never started") is no start time.
+        assertEquals(listOf(1796518962L, 1796518962L, null, null, null), containers.map { it.startedAtEpochSeconds })
+        assertTrue(containers.all { it.uptimeText == null })
+        val first = containers.first()
+        assertEquals("img:1", first.image)
+        assertEquals(1.5f, first.cpuPercent)
+        assertEquals(1000, first.memoryLimitBytes)
+        parseV5Containers("{}").assertInvalid()
     }
 
     @Test

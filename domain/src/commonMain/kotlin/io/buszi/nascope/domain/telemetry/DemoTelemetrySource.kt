@@ -2,6 +2,7 @@ package io.buszi.nascope.domain.telemetry
 
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.domain.model.telemetry.ContainerUsage
 import io.buszi.nascope.domain.model.telemetry.CpuCoreUsage
@@ -291,14 +292,14 @@ internal class DemoTelemetrySource(
 
     private class Container(
         val id: String, val name: String, val image: String, val status: ContainerStatus,
-        var cpu: Double, var memory: Long, val limit: Long, val uptime: String,
+        var cpu: Double, var memory: Long, val limit: Long, val uptime: String, val health: ContainerHealth? = null,
     )
 
     private val containers = listOf(
-        Container("7f3b8a1c", "traefik", "traefik:v3.1", ContainerStatus.Running, 1.4, 48_500_000, 256_000_000, "14 days"),
-        Container("e4a2d981", "nextcloud", "nextcloud:29.0-fpm", ContainerStatus.Running, 3.2, 285_000_000, 1_024_000_000, "14 days"),
-        Container("b1c7e052", "postgres-db", "postgres:16-alpine", ContainerStatus.Running, 0.8, 194_000_000, 512_000_000, "14 days"),
-        Container("a90d3f64", "plex-server", "linuxserver/plex:latest", ContainerStatus.Running, 8.5, 640_000_000, 2_048_000_000, "3 days"),
+        Container("7f3b8a1c", "traefik", "traefik:v3.1", ContainerStatus.Running, 1.4, 48_500_000, 256_000_000, "14 days", ContainerHealth.Healthy),
+        Container("e4a2d981", "nextcloud", "nextcloud:29.0-fpm", ContainerStatus.Running, 3.2, 285_000_000, 1_024_000_000, "14 days", ContainerHealth.Unhealthy),
+        Container("b1c7e052", "postgres-db", "postgres:16-alpine", ContainerStatus.Running, 0.8, 194_000_000, 512_000_000, "14 days", ContainerHealth.Healthy),
+        Container("a90d3f64", "plex-server", "linuxserver/plex:latest", ContainerStatus.Running, 8.5, 640_000_000, 2_048_000_000, "12 secs", ContainerHealth.Starting),
         Container("c5e8a217", "vaultwarden", "vaultwarden/server:latest", ContainerStatus.Running, 0.2, 32_000_000, 128_000_000, "14 days"),
         Container("d2f4b690", "redis-cache", "redis:7.2-alpine", ContainerStatus.Running, 0.4, 18_000_000, 128_000_000, "14 days"),
         Container("f8a1c3d5", "qbittorrent", "linuxserver/qbittorrent:latest", ContainerStatus.Paused, 0.0, 112_000_000, 1_024_000_000, "2 days"),
@@ -314,7 +315,7 @@ internal class DemoTelemetrySource(
             ContainerUsage(
                 id = c.id, name = c.name, image = c.image, engine = "docker", status = c.status,
                 cpuPercent = c.cpu.toFloat(), memoryUsageBytes = c.memory, memoryLimitBytes = c.limit,
-                uptimeText = c.uptime,
+                uptimeText = c.uptime, health = c.health,
             )
         }
     }

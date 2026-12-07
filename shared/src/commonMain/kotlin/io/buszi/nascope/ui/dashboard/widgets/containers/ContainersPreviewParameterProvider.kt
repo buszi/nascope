@@ -1,6 +1,7 @@
 package io.buszi.nascope.ui.dashboard.widgets.containers
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.buszi.nascope.ui.common.model.ContainerHealthUi
 import io.buszi.nascope.ui.common.model.ContainerStateUi
 import io.buszi.nascope.ui.common.model.ContainerUi
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
@@ -69,16 +70,6 @@ class ContainersPreviewParameterProvider : PreviewParameterProvider<ViewState> {
     private companion object {
         val sampleContainers = listOf(
             ContainerUi(
-                id = "7f3b8a1c",
-                name = "traefik",
-                image = "traefik:v3.1",
-                state = ContainerStateUi.Running,
-                cpuPercent = 1.4f,
-                memoryUsageBytes = 48_500_000L,
-                memoryLimitBytes = 256_000_000L,
-                uptime = "Up 14 days",
-            ),
-            ContainerUi(
                 id = "e4a2d981",
                 name = "nextcloud",
                 image = "nextcloud:29.0-fpm",
@@ -87,6 +78,18 @@ class ContainersPreviewParameterProvider : PreviewParameterProvider<ViewState> {
                 memoryUsageBytes = 285_000_000L,
                 memoryLimitBytes = 1_024_000_000L,
                 uptime = "Up 14 days",
+                health = ContainerHealthUi.Unhealthy,
+            ),
+            ContainerUi(
+                id = "7f3b8a1c",
+                name = "traefik",
+                image = "traefik:v3.1",
+                state = ContainerStateUi.Running,
+                cpuPercent = 1.4f,
+                memoryUsageBytes = 48_500_000L,
+                memoryLimitBytes = 256_000_000L,
+                uptime = "Up 14 days",
+                health = ContainerHealthUi.Healthy,
             ),
             ContainerUi(
                 id = "c18f9024",
@@ -106,7 +109,8 @@ class ContainersPreviewParameterProvider : PreviewParameterProvider<ViewState> {
                 cpuPercent = 8.5f,
                 memoryUsageBytes = 640_000_000L,
                 memoryLimitBytes = 2_048_000_000L,
-                uptime = "Up 3 days",
+                uptime = "12s",
+                health = ContainerHealthUi.Starting,
             ),
             ContainerUi(
                 id = "4b71e86a",

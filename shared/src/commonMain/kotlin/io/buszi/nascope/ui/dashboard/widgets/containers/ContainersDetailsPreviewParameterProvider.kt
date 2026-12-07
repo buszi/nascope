@@ -1,6 +1,7 @@
 package io.buszi.nascope.ui.dashboard.widgets.containers
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.buszi.nascope.ui.common.model.ContainerHealthUi
 import io.buszi.nascope.ui.common.model.ContainerStateUi
 import io.buszi.nascope.ui.common.model.ContainerUi
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
@@ -64,6 +65,7 @@ class ContainersDetailsPreviewParameterProvider : PreviewParameterProvider<ViewS
                 memoryUsageBytes = 48_500_000L,
                 memoryLimitBytes = 256_000_000L,
                 uptime = "Up 14 days",
+                health = ContainerHealthUi.Unhealthy,
             ),
             ContainerUi(
                 id = "92d05f3b",
@@ -73,7 +75,8 @@ class ContainersDetailsPreviewParameterProvider : PreviewParameterProvider<ViewS
                 cpuPercent = 8.5f,
                 memoryUsageBytes = 640_000_000L,
                 memoryLimitBytes = 2_048_000_000L,
-                uptime = "Up 3 days",
+                uptime = "3d 04h 12m",
+                health = ContainerHealthUi.Healthy,
             ),
             ContainerUi(
                 id = "d58e310a",

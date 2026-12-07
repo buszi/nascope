@@ -48,6 +48,7 @@ import io.buszi.nascope.network.telemetry.v4.parseV4DiskIo
 import io.buszi.nascope.network.telemetry.v4.parseV4Network
 import io.buszi.nascope.network.telemetry.v4.parseV4Processes
 import io.buszi.nascope.network.telemetry.v5.parseV5Alerts
+import io.buszi.nascope.network.telemetry.v5.parseV5Containers
 import io.buszi.nascope.network.telemetry.v5.parseV5DiskIo
 import io.buszi.nascope.network.telemetry.v5.parseV5Network
 import io.buszi.nascope.network.telemetry.v5.parseV5Plugins
@@ -106,7 +107,7 @@ internal class KtorGlancesTelemetryClient(
         get(server, "sensors", ::parseSensors)
 
     override suspend fun fetchContainers(server: ServerConnection): Result<List<ContainerUsage>, TelemetryFailure> =
-        get(server, "containers", versioned(server, ::parseV3Containers, ::parseV4Containers, ::parseV4Containers))
+        get(server, "containers", versioned(server, ::parseV3Containers, ::parseV4Containers, ::parseV5Containers))
 
     override suspend fun fetchGpus(server: ServerConnection): Result<List<GpuUsage>, TelemetryFailure> =
         get(server, "gpu", ::parseGpus)
@@ -126,7 +127,7 @@ internal class KtorGlancesTelemetryClient(
     override suspend fun fetchPrograms(server: ServerConnection): Result<List<ProgramUsage>, TelemetryFailure> =
         get(server, "programlist", ::parsePrograms)
 
-    /** Glances 5 kept the Glances 4 item fields of containers and processes, so those pass the v4 parser twice. */
+    /** Glances 5 kept the Glances 4 item fields of processes, so those pass the v4 parser twice. */
     private fun <T> versioned(
         server: ServerConnection,
         v3: (String) -> Result<T, TelemetryFailure>,
