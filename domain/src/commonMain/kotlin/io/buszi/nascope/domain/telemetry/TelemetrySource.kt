@@ -11,6 +11,7 @@ import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
 import io.buszi.nascope.domain.model.telemetry.MemoryUsage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.NetworkInterfaceUsage
 import io.buszi.nascope.domain.model.telemetry.ProcessCount
 import io.buszi.nascope.domain.model.telemetry.ProcessUsage
@@ -45,4 +46,12 @@ internal interface TelemetrySource {
     suspend fun fetchProcessCount(): Result<ProcessCount, TelemetryFailure>
     suspend fun fetchProcesses(): Result<List<ProcessUsage>, TelemetryFailure>
     suspend fun fetchPrograms(): Result<List<ProgramUsage>, TelemetryFailure>
+
+    /** The server's history of [plugin] (Glances 5 only). Fetched on demand, never polled. */
+    suspend fun fetchHistory(
+        plugin: String,
+        fields: List<String>,
+        item: String? = null,
+        points: Int,
+    ): Result<MetricHistory, TelemetryFailure>
 }

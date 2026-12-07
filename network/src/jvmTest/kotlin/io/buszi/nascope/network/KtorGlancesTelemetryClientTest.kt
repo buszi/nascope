@@ -10,6 +10,7 @@ import io.buszi.nascope.domain.model.connection.ServerCredentials
 import io.buszi.nascope.domain.model.connection.ServerProtocol
 import io.buszi.nascope.domain.model.telemetry.AlertState
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.network.telemetry.Fixtures
 import io.buszi.nascope.network.telemetry.assertInvalid
@@ -427,5 +428,91 @@ class KtorGlancesTelemetryClientTest {
     fun requestTimeoutIsMappedNotPropagated() = runTest {
         val result = Harness { throw HttpRequestTimeoutException("url", 5_000) }.client.fetchCpu(connection(GlancesApiVersion.V4))
         assertEquals(TelemetryFailure.Connection(ConnectionFailure.Timeout), result.getError())
+    }
+
+    @Test
+    fun historyAsksOneRequestPerFieldAndCombinesThem() = runTest {
+        val harness = Harness { request ->
+            val fixture = when (request.url.parameters["field"]) {
+                "total" -> "history-cpu-total"
+                else -> "history-cpu-user"
+            }
+            respond(Fixtures.read("v5-nas", fixture), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+
+        val history = harness.client.fetchHistory(connection(GlancesApiVersion.V5), "cpu", listOf("total", "user"), points = 60)
+            .getOrElse { fail("$it") }
+
+        assertEquals(
+            listOf(
+                "http://nas.local:61208/api/5/cpu/history?nb=60&field=total",
+                "http://nas.local:61208/api/5/cpu/history?nb=60&field=user",
+            ),
+            harness.requests.map { it.url.toString() },
+        )
+        assertEquals(setOf("total", "user"), history.series.keys)
+        assertEquals(60, history.timestampsEpochSeconds.size)
+    }
+
+    @Test
+    fun historyOfOneItemSendsTheItemEncoded() = runTest {
+        val harness = responding(HttpStatusCode.OK, Fixtures.read("v5-nas", "history-network-bytes_recv"))
+
+        harness.client.fetchHistory(connection(GlancesApiVersion.V5), "network", listOf("bytes_recv"), "br 0&x", 30)
+
+        val url = harness.requests.single().url
+        assertEquals("/api/5/network/history", url.encodedPath)
+        assertEquals("br 0&x", url.parameters["item"])
+        assertEquals("bytes_recv", url.parameters["field"])
+        assertEquals("30", url.parameters["nb"])
+    }
+
+    @Test
+    fun historyIsUnavailableWithoutARequestBeforeGlances5() = runTest {
+        for (version in listOf(GlancesApiVersion.V3, GlancesApiVersion.V4)) {
+            val harness = responding(HttpStatusCode.OK, Fixtures.read("v5-nas", "history-cpu-total"))
+
+            val result = harness.client.fetchHistory(connection(version), "cpu", listOf("total"), points = 10)
+
+            assertEquals(TelemetryFailure.PluginUnavailable, result.getError())
+            assertTrue(harness.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun historyMissingForAFieldItemOrPluginIsUnavailable() = runTest {
+        val bodies = listOf(
+            Fixtures.read("v5-nas", "history-cpu-unknown-field"),
+            Fixtures.read("v5-nas", "history-network-unknown-item"),
+            Fixtures.read("v5-nas", "history-sensors-item"),
+            """{"detail":"Plugin 'nope' not found"}""",
+        )
+        for (body in bodies) {
+            val result = responding(HttpStatusCode.NotFound, body)
+                .client.fetchHistory(connection(GlancesApiVersion.V5), "cpu", listOf("total"), points = 10)
+            assertEquals(TelemetryFailure.PluginUnavailable, result.getError(), body)
+        }
+        val wrongPath = responding(HttpStatusCode.NotFound, """{"detail":"Not Found"}""")
+            .client.fetchHistory(connection(GlancesApiVersion.V5), "cpu", listOf("total"), points = 10)
+        assertEquals(TelemetryFailure.Connection(ConnectionFailure.NotGlances), wrongPath.getError())
+    }
+
+    @Test
+    fun historyStopsAtTheFirstFailedField() = runTest {
+        val harness = Harness { respond("", HttpStatusCode.Unauthorized) }
+
+        val result = harness.client.fetchHistory(connection(GlancesApiVersion.V5), "cpu", listOf("total", "user"), points = 10)
+
+        assertEquals(TelemetryFailure.Connection(ConnectionFailure.Unauthorized), result.getError())
+        assertEquals(1, harness.requests.size)
+    }
+
+    @Test
+    fun historyOfAPluginWithoutHistoryIsEmpty() = runTest {
+        val history = responding(HttpStatusCode.OK, Fixtures.read("v5-nas", "history-sensors"))
+            .client.fetchHistory(connection(GlancesApiVersion.V5), "sensors", listOf("value"), points = 10)
+            .getOrElse { fail("$it") }
+
+        assertEquals(MetricHistory.Empty, history)
     }
 }

@@ -1,7 +1,9 @@
 package io.buszi.nascope.domain.telemetry
 
+import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.Result
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
@@ -117,5 +119,46 @@ class DemoTelemetrySourceTest {
     @Test
     fun uptimeStartsAtTheBaseline() = runTest {
         assertTrue(source().fetchUptime().ok() > 14.days)
+    }
+
+    @Test
+    fun historyEndsAtTheCurrentValuesTwoSecondsApart() = runTest {
+        val s = source()
+        val history = s.fetchHistory("cpu", listOf("total", "user"), points = 30).ok()
+
+        assertEquals(30, history.timestampsEpochSeconds.size)
+        val spacings = history.timestampsEpochSeconds.zipWithNext { a, b -> b - a }
+        assertTrue(spacings.all { kotlin.math.abs(it - 2.0) < 0.001 })
+        assertEquals(setOf("total", "user"), history.series.keys)
+        val total = history.series.getValue("total").getValue(null)
+        assertTrue(total.all { it != null && it in 0f..100f })
+        // The newest point is the current value; the next live call walks on from it.
+        val live = s.fetchCpu().ok().totalPercent
+        assertTrue(kotlin.math.abs(live - total.last()!!) < 10f)
+    }
+
+    @Test
+    fun historyOfListPluginsIsPerItem() = runTest {
+        val s = source()
+
+        val network = s.fetchHistory("network", listOf("bytes_recv", "bytes_sent"), points = 5).ok()
+        assertEquals(setOf("eth0", "eth1", "wlan0"), network.series.getValue("bytes_recv").keys)
+        val eth0 = s.fetchHistory("network", listOf("bytes_recv"), item = "eth0", points = 5).ok()
+        assertEquals(setOf("eth0"), eth0.series.getValue("bytes_recv").keys)
+        val disks = s.fetchHistory("diskio", listOf("read_bytes"), points = 5).ok()
+        assertEquals(setOf("nvme0n1", "sda"), disks.series.getValue("read_bytes").keys)
+        // An integrated GPU reports no memory.
+        val gpu = s.fetchHistory("gpu", listOf("mem"), points = 5).ok()
+        assertEquals(List(5) { null }, gpu.series.getValue("mem").getValue("intel0"))
+    }
+
+    @Test
+    fun historyAnswersLikeAGlances5Server() = runTest {
+        val s = source()
+
+        assertEquals(MetricHistory.Empty, s.fetchHistory("sensors", listOf("value"), points = 5).ok())
+        assertEquals(TelemetryFailure.PluginUnavailable, s.fetchHistory("raid", listOf("x"), points = 5).getError())
+        assertEquals(TelemetryFailure.PluginUnavailable, s.fetchHistory("cpu", listOf("nope"), points = 5).getError())
+        assertEquals(TelemetryFailure.PluginUnavailable, s.fetchHistory("network", listOf("bytes_recv"), "nope", 5).getError())
     }
 }

@@ -1,5 +1,6 @@
 package io.buszi.nascope.domain.telemetry
 
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.buszi.nascope.domain.model.telemetry.ContainerHealth
@@ -15,6 +16,7 @@ import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
 import io.buszi.nascope.domain.model.telemetry.MemoryUsage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.NetworkInterfaceUsage
 import io.buszi.nascope.domain.model.telemetry.ProcessCount
 import io.buszi.nascope.domain.model.telemetry.ProcessUsage
@@ -54,12 +56,7 @@ internal class DemoTelemetrySource(
     private suspend fun <T> demo(block: () -> T): Result<T, TelemetryFailure> = lock.withLock { Ok(block()) }
 
     /** Every plugin this source implements. */
-    override suspend fun fetchPlugins(): Result<Set<String>, TelemetryFailure> = Ok(
-        setOf(
-            "system", "uptime", "load", "cpu", "percpu", "quicklook", "mem", "memswap", "fs", "diskio", "network",
-            "sensors", "containers", "gpu", "alert", "now", "processcount", "processlist", "programlist",
-        ),
-    )
+    override suspend fun fetchPlugins(): Result<Set<String>, TelemetryFailure> = Ok(DEMO_PLUGINS)
 
     // region CPU
 
@@ -380,11 +377,107 @@ internal class DemoTelemetrySource(
 
     // endregion
 
+    // region History
+
+    /** One demo series: its value now (`null`: the item does not report the field) and how it wanders. */
+    private class DemoSeries(val current: Double?, val step: Double, val min: Double, val max: Double)
+
+    private fun percentSeries(current: Double?, step: Double) = DemoSeries(current, step, 0.0, 100.0)
+
+    private fun rateSeries(current: Long, step: Long) = DemoSeries(current.toDouble(), step.toDouble(), 0.0, current * 4.0)
+
+    /**
+     * The fields a Glances 5 server keeps history of, per item (`null` for single-value plugins), for the demo's own
+     * entities. Empty for a plugin without history (as `sensors` on a real server), `null` for an unknown plugin.
+     */
+    private fun historySeries(plugin: String): Map<String, Map<String?, DemoSeries>>? = when (plugin) {
+        "cpu" -> {
+            val total = coreUsage.average()
+            mapOf(
+                "total" to mapOf(null to percentSeries(total, 6.0)),
+                "user" to mapOf(null to percentSeries(total * 0.70, 4.0)),
+                "system" to mapOf(null to percentSeries(total * 0.25, 2.0)),
+                "iowait" to mapOf(null to percentSeries(total * 0.05, 0.5)),
+            )
+        }
+        "load" -> mapOf(
+            "min1" to mapOf(null to DemoSeries(load1, 0.08, 0.05, 3.0)),
+            "min15" to mapOf(null to DemoSeries(load15, 0.02, 0.05, 3.0)),
+        )
+        "mem" -> mapOf("percent" to mapOf(null to percentSeries(memUsed * 100.0 / MEM_TOTAL, 0.3)))
+        "memswap" -> mapOf("percent" to mapOf(null to percentSeries(swapUsed * 100.0 / SWAP_TOTAL, 0.2)))
+        "fs" -> mapOf("percent" to mounts.associate { it.path to percentSeries(it.used * 100.0 / it.total, 0.02) })
+        "diskio" -> mapOf(
+            "read_bytes" to mapOf("nvme0n1" to rateSeries(nvmeRead, 6_000_000), "sda" to rateSeries(sdaRead, 3_000_000)),
+            "write_bytes" to mapOf("nvme0n1" to rateSeries(nvmeWrite, 12_000_000), "sda" to rateSeries(sdaWrite, 4_000_000)),
+        )
+        "network" -> mapOf(
+            "bytes_recv" to mapOf(
+                "eth0" to rateSeries(eth0Rx, 2_500_000), "eth1" to rateSeries(eth1Rx, 90_000), "wlan0" to rateSeries(0, 0),
+            ),
+            "bytes_sent" to mapOf(
+                "eth0" to rateSeries(eth0Tx, 600_000), "eth1" to rateSeries(eth1Tx, 20_000), "wlan0" to rateSeries(0, 0),
+            ),
+        )
+        // An integrated GPU reports no memory: its history holds nulls, as on a real server.
+        "gpu" -> mapOf(
+            "proc" to mapOf("intel0" to percentSeries(gpuLoad, 9.0)),
+            "mem" to mapOf("intel0" to percentSeries(null, 0.0)),
+        )
+        in DEMO_PLUGINS -> emptyMap()
+        else -> null
+    }
+
+    /** [points] values ending at the series' current value, walked backwards so the newest point meets the live one. */
+    private fun DemoSeries.walkBack(points: Int): List<Float?> {
+        val value = current ?: return List(points) { null }
+        val values = DoubleArray(points)
+        values[points - 1] = value
+        for (i in points - 2 downTo 0) {
+            values[i] = if (step == 0.0) values[i + 1] else walk(values[i + 1], step, min, max)
+        }
+        return values.map { it.toFloat() }
+    }
+
+    /** A plausible walk ending at the current values, one point every 2 s (a watched Glances 5 server's spacing). */
+    override suspend fun fetchHistory(
+        plugin: String,
+        fields: List<String>,
+        item: String?,
+        points: Int,
+    ): Result<MetricHistory, TelemetryFailure> {
+        require(fields.isNotEmpty()) { "No fields asked for" }
+        require(points > 0) { "points must be positive, was $points" }
+        return lock.withLock {
+            val known = historySeries(plugin) ?: return Err(TelemetryFailure.PluginUnavailable)
+            if (known.isEmpty()) return Ok(MetricHistory.Empty)
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds() / 1000.0
+            val series = fields.associateWith { field ->
+                val items = known[field] ?: return Err(TelemetryFailure.PluginUnavailable)
+                val selected = if (item == null) items else mapOf(item to (items[item] ?: return Err(TelemetryFailure.PluginUnavailable)))
+                selected.mapValues { (_, demoSeries) -> demoSeries.walkBack(points) }
+            }
+            Ok(
+                MetricHistory(
+                    timestampsEpochSeconds = List(points) { now - (points - 1 - it) * DEMO_HISTORY_SPACING_SECONDS },
+                    series = series,
+                ),
+            )
+        }
+    }
+
+    // endregion
+
     private companion object {
         const val CORE_COUNT = 16
         const val MEM_TOTAL = 34_359_738_368L
         const val SWAP_TOTAL = 17_179_869_184L
         const val PROCESS_TOTAL = 184
+        const val DEMO_HISTORY_SPACING_SECONDS = 2.0
+        val DEMO_PLUGINS = setOf(
+            "system", "uptime", "load", "cpu", "percpu", "quicklook", "mem", "memswap", "fs", "diskio", "network",
+            "sensors", "containers", "gpu", "alert", "now", "processcount", "processlist", "programlist",
+        )
         val BASE_CORE_USAGE = doubleArrayOf(
             34.2, 48.1, 12.0, 88.5, 24.0, 62.3, 41.0, 19.8, 55.4, 31.2, 76.8, 92.1, 15.6, 43.9, 28.7, 64.5,
         )

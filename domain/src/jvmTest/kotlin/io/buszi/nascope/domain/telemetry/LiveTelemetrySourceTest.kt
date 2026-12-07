@@ -13,6 +13,7 @@ import io.buszi.nascope.domain.model.connection.ServerProfile
 import io.buszi.nascope.domain.model.connection.ServerProfileId
 import io.buszi.nascope.domain.model.connection.ServerProtocol
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.network.GlancesTelemetryClient
 import io.buszi.nascope.storage.SecretStore
@@ -121,5 +122,13 @@ class LiveTelemetrySourceTest {
     fun passesFailuresThrough() = runTest {
         coEvery { client.fetchSensors(any()) } returns Err(TelemetryFailure.PluginUnavailable)
         assertEquals(Err(TelemetryFailure.PluginUnavailable), source(ServerAuth.None).fetchSensors())
+    }
+
+    @Test
+    fun historyPassesItsArgumentsThrough() = runTest {
+        val history = MetricHistory(listOf(1.0), mapOf("bytes_recv" to mapOf("eth0" to listOf(2f))))
+        coEvery { client.fetchHistory(any(), "network", listOf("bytes_recv"), "eth0", 60) } returns Ok(history)
+
+        assertEquals(Ok(history), source(ServerAuth.None).fetchHistory("network", listOf("bytes_recv"), "eth0", 60))
     }
 }

@@ -2,12 +2,15 @@ package io.buszi.nascope.network.telemetry
 
 import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.SensorKind
 import io.buszi.nascope.network.telemetry.v4.parsePrograms
 import io.buszi.nascope.network.telemetry.v4.parseV4Processes
 import io.buszi.nascope.network.telemetry.v5.parseV5Alerts
 import io.buszi.nascope.network.telemetry.v5.parseV5Containers
+import io.buszi.nascope.network.telemetry.v5.combineHistories
 import io.buszi.nascope.network.telemetry.v5.parseV5DiskIo
+import io.buszi.nascope.network.telemetry.v5.parseV5History
 import io.buszi.nascope.network.telemetry.v5.parseV5Network
 import io.buszi.nascope.network.telemetry.v5.parseV5Plugins
 import kotlin.test.Test
@@ -98,5 +101,43 @@ class NasV5FixturesTest {
         // One metric is in at most one active alert at a time.
         val active = alerts.filter { it.isActive }.map { it.type }
         assertEquals(active.distinct(), active)
+    }
+
+    @Test
+    fun cpuHistoryIsOneSeriesAlignedWithAscendingTimestamps() {
+        val history = parseV5History(read("history-cpu-total")).ok()
+
+        assertEquals(60, history.timestampsEpochSeconds.size)
+        assertEquals(history.timestampsEpochSeconds.sorted(), history.timestampsEpochSeconds)
+        val total = history.series.getValue("total").getValue(null)
+        assertEquals(60, total.size)
+        assertTrue(total.all { it != null && it in 0f..100f })
+    }
+
+    @Test
+    fun cpuFieldsFetchedApartCombine() {
+        val history = combineHistories(
+            listOf(parseV5History(read("history-cpu-total")).ok(), parseV5History(read("history-cpu-user")).ok()),
+        )
+
+        assertEquals(setOf("total", "user"), history.series.keys)
+        assertEquals(60, history.timestampsEpochSeconds.size)
+        assertTrue(history.series.values.all { items -> items.values.all { it.size == 60 } })
+    }
+
+    @Test
+    fun networkHistoryIsPerInterface() {
+        val received = parseV5History(read("history-network-bytes_recv")).ok()
+        val sent = parseV5History(read("history-network-bytes_sent")).ok()
+
+        assertEquals(setOf("lo", "eth0"), received.series.getValue("bytes_recv").keys)
+        assertEquals(setOf("lo", "eth0"), sent.series.getValue("bytes_sent").keys)
+        assertEquals(30, received.series.getValue("bytes_recv").getValue("eth0").size)
+        assertTrue(received.series.getValue("bytes_recv").getValue("eth0").all { it != null && it >= 0f })
+    }
+
+    @Test
+    fun sensorsKeepNoHistory() {
+        assertEquals(MetricHistory.Empty, parseV5History(read("history-sensors")).ok())
     }
 }

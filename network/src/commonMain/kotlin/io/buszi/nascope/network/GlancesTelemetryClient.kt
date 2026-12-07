@@ -12,6 +12,7 @@ import io.buszi.nascope.domain.model.telemetry.FileSystemUsage
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
 import io.buszi.nascope.domain.model.telemetry.MemoryUsage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.NetworkInterfaceUsage
 import io.buszi.nascope.domain.model.telemetry.ProcessCount
 import io.buszi.nascope.domain.model.telemetry.ProcessUsage
@@ -50,4 +51,17 @@ interface GlancesTelemetryClient {
     suspend fun fetchProcesses(server: ServerConnection): Result<List<ProcessUsage>, TelemetryFailure>
     /** The `programlist` plugin: processes grouped by program. Glances 4 and 5; `PluginUnavailable` on Glances 3. */
     suspend fun fetchPrograms(server: ServerConnection): Result<List<ProgramUsage>, TelemetryFailure>
+
+    /**
+     * The history the server keeps for [plugin] (Glances 5 only; `PluginUnavailable` without a request on 3 and 4):
+     * the last [points] points of each of [fields], for one [item] of a list plugin or for all of them (`null`).
+     * A plugin without history is an empty history; an unknown field or item is `PluginUnavailable`.
+     */
+    suspend fun fetchHistory(
+        server: ServerConnection,
+        plugin: String,
+        fields: List<String>,
+        item: String? = null,
+        points: Int,
+    ): Result<MetricHistory, TelemetryFailure>
 }

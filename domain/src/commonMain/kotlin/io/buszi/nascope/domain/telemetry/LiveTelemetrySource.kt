@@ -16,6 +16,7 @@ import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
 import io.buszi.nascope.domain.model.telemetry.MemoryUsage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.NetworkInterfaceUsage
 import io.buszi.nascope.domain.model.telemetry.ProcessCount
 import io.buszi.nascope.domain.model.telemetry.ProcessUsage
@@ -73,4 +74,10 @@ internal class LiveTelemetrySource(
     override suspend fun fetchProcessCount(): Result<ProcessCount, TelemetryFailure> = call { fetchProcessCount(it) }
     override suspend fun fetchProcesses(): Result<List<ProcessUsage>, TelemetryFailure> = call { fetchProcesses(it) }
     override suspend fun fetchPrograms(): Result<List<ProgramUsage>, TelemetryFailure> = call { fetchPrograms(it) }
+    override suspend fun fetchHistory(
+        plugin: String,
+        fields: List<String>,
+        item: String?,
+        points: Int,
+    ): Result<MetricHistory, TelemetryFailure> = call { fetchHistory(it, plugin, fields, item, points) }
 }

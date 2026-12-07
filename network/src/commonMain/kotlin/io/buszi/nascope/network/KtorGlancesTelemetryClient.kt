@@ -1,6 +1,8 @@
 package io.buszi.nascope.network
 
 import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.Result
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.connection.GlancesApiVersion
@@ -15,6 +17,7 @@ import io.buszi.nascope.domain.model.telemetry.FileSystemUsage
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
 import io.buszi.nascope.domain.model.telemetry.MemoryUsage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.NetworkInterfaceUsage
 import io.buszi.nascope.domain.model.telemetry.ProcessCount
 import io.buszi.nascope.domain.model.telemetry.ProcessUsage
@@ -47,12 +50,16 @@ import io.buszi.nascope.network.telemetry.v4.parseV4Containers
 import io.buszi.nascope.network.telemetry.v4.parseV4DiskIo
 import io.buszi.nascope.network.telemetry.v4.parseV4Network
 import io.buszi.nascope.network.telemetry.v4.parseV4Processes
+import io.buszi.nascope.network.telemetry.v5.combineHistories
 import io.buszi.nascope.network.telemetry.v5.parseV5Alerts
 import io.buszi.nascope.network.telemetry.v5.parseV5Containers
 import io.buszi.nascope.network.telemetry.v5.parseV5DiskIo
+import io.buszi.nascope.network.telemetry.v5.parseV5History
 import io.buszi.nascope.network.telemetry.v5.parseV5Network
 import io.buszi.nascope.network.telemetry.v5.parseV5Plugins
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.encodeURLParameter
+import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -127,6 +134,28 @@ internal class KtorGlancesTelemetryClient(
     override suspend fun fetchPrograms(server: ServerConnection): Result<List<ProgramUsage>, TelemetryFailure> =
         get(server, "programlist", ::parsePrograms)
 
+    /** One request per field: `field` does not repeat in one request (the server reads only the last). */
+    override suspend fun fetchHistory(
+        server: ServerConnection,
+        plugin: String,
+        fields: List<String>,
+        item: String?,
+        points: Int,
+    ): Result<MetricHistory, TelemetryFailure> {
+        require(fields.isNotEmpty()) { "No fields asked for" }
+        require(points > 0) { "points must be positive, was $points" }
+        if (server.apiVersion != GlancesApiVersion.V5) return Err(TelemetryFailure.PluginUnavailable)
+        val parts = fields.map { field ->
+            val query = buildString {
+                append("nb=").append(points)
+                append("&field=").append(field.encodeURLParameter())
+                if (item != null) append("&item=").append(item.encodeURLParameter())
+            }
+            get(server, "${plugin.encodeURLPathPart()}/history?$query", ::parseV5History).getOrElse { return Err(it) }
+        }
+        return Ok(combineHistories(parts))
+    }
+
     /** Glances 5 kept the Glances 4 item fields of processes, so those pass the v4 parser twice. */
     private fun <T> versioned(
         server: ServerConnection,
@@ -151,10 +180,10 @@ internal class KtorGlancesTelemetryClient(
                 HttpStatusCode.OK -> parse(result.body)
                 HttpStatusCode.Unauthorized -> Err(TelemetryFailure.Connection(ConnectionFailure.Unauthorized))
                 HttpStatusCode.BadRequest -> Err(TelemetryFailure.PluginUnavailable)
-                // Glances 5 answers a 404 that names the plugin when only that plugin is missing. Any other 404:
-                // the whole API is missing, a wrong host, port or API version.
+                // Glances 5 answers a 404 that names the plugin when only that plugin (or its history of a field or
+                // item) is missing. Any other 404: the whole API is missing, a wrong host, port or API version.
                 HttpStatusCode.NotFound ->
-                    if (isMissingPlugin(result.body)) Err(TelemetryFailure.PluginUnavailable)
+                    if (isMissingPluginOrHistory(result.body)) Err(TelemetryFailure.PluginUnavailable)
                     else Err(TelemetryFailure.Connection(ConnectionFailure.NotGlances))
                 else -> Err(TelemetryFailure.Connection(ConnectionFailure.Unexpected("HTTP ${result.status.value}")))
             }
@@ -162,12 +191,17 @@ internal class KtorGlancesTelemetryClient(
     }
 }
 
-/** Glances 5's answer for a plugin the server does not run: `{"detail": "Plugin 'raid' not found"}`. */
-private fun isMissingPlugin(body: String): Boolean {
+/**
+ * Glances 5's answers for a plugin the server does not run (`{"detail": "Plugin 'raid' not found"}`) and for a
+ * field or item it keeps no history of (`"'cpu' keeps no history for field 'x'"`, `"'network' has no history for
+ * item 'x'"`).
+ */
+private fun isMissingPluginOrHistory(body: String): Boolean {
     val detail = try {
         (Json.parseToJsonElement(body) as? JsonObject)?.get("detail") as? JsonPrimitive
     } catch (_: Exception) {
         null
     }
-    return detail?.takeIf { it.isString }?.content?.startsWith("Plugin '") == true
+    val text = detail?.takeIf { it.isString }?.content ?: return false
+    return text.startsWith("Plugin '") || "' keeps no history for " in text || "' has no history for " in text
 }
