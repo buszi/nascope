@@ -90,4 +90,19 @@ class HistoryResamplingTest {
         assertNull(history.resample("bytes_recv", "eth1", 2.seconds, 2))
         assertNull(history.resample("user", slotPeriod = 2.seconds, slotCount = 2))
     }
+
+    @Test
+    fun theTrailingRunStopsAtTheNewestGap() {
+        assertEquals(listOf(3f, 4f), listOf(1f, null, 3f, 4f).trailingRun())
+        assertEquals(emptyList(), listOf(1f, null).trailingRun())
+        assertEquals(listOf(1f, 2f), listOf(1f, 2f).trailingRun())
+    }
+
+    @Test
+    fun theSumPerSlotAddsTheItemsThatHaveAValue() {
+        val items = mapOf<String?, List<Float?>>("a" to listOf(null, 1f, 2f), "b" to listOf(null, null, 3f))
+
+        assertEquals(listOf(null, 1f, 5f), items.sumPerSlot())
+        assertEquals(emptyList(), emptyMap<String?, List<Float?>>().sumPerSlot())
+    }
 }

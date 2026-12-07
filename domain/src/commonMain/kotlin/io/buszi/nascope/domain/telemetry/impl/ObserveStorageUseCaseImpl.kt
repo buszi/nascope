@@ -1,5 +1,6 @@
 package io.buszi.nascope.domain.telemetry.impl
 
+import com.github.michaelbull.result.get
 import io.buszi.nascope.domain.model.telemetry.DiskIoRate
 import io.buszi.nascope.domain.model.telemetry.TelemetryState
 import io.buszi.nascope.domain.telemetry.KeyedMetricHistory
@@ -8,8 +9,12 @@ import io.buszi.nascope.domain.telemetry.ObserveStorageUseCase
 import io.buszi.nascope.domain.telemetry.ObserveStorageUseCase.Data
 import io.buszi.nascope.domain.telemetry.ObserveStorageUseCase.Disk
 import io.buszi.nascope.domain.telemetry.Polled
+import io.buszi.nascope.domain.telemetry.TelemetryPlugin
 import io.buszi.nascope.domain.telemetry.TelemetryPoller
 import io.buszi.nascope.domain.telemetry.mapValue
+import io.buszi.nascope.domain.telemetry.prefillInto
+import io.buszi.nascope.domain.telemetry.sumPerSlot
+import io.buszi.nascope.domain.telemetry.trailingRun
 import io.buszi.nascope.domain.telemetry.shareWhileObserved
 import io.buszi.nascope.domain.telemetry.toTelemetryState
 import io.buszi.nascope.domain.telemetry.withHistory
@@ -40,7 +45,12 @@ internal class ObserveStorageUseCaseImpl(
 
     private val state: Flow<TelemetryState<Data>> = poller.fileSystems
         .toTelemetryState(
-            poller.diskIo.withHistory(newState = ::DiskHistory, onPolled = ::record),
+            poller.diskIo.withHistory(
+                newState = ::DiskHistory,
+                record = ::record,
+                render = ::render,
+                prefill = { serverHistory() },
+            ),
         ) { fileSystems, sample ->
             Data(
                 fileSystems = fileSystems,
@@ -55,7 +65,7 @@ internal class ObserveStorageUseCaseImpl(
 
     override fun invoke(): Flow<TelemetryState<Data>> = state
 
-    private fun record(history: DiskHistory, polled: Polled<List<DiskIoRate>>): Polled<DiskSample> {
+    private fun record(history: DiskHistory, polled: Polled<List<DiskIoRate>>) {
         when (polled) {
             Polled.Loading -> {
                 history.read.clear()
@@ -69,30 +79,52 @@ internal class ObserveStorageUseCaseImpl(
                 val present = polled.value.mapTo(mutableSetOf()) { it.diskName }
                 history.perDiskRead.retainOnly(present)
                 history.perDiskWrite.retainOnly(present)
+                for (io in polled.value) {
+                    history.perDiskRead.add(io.diskName, io.readBytesPerSec.toFloat())
+                    history.perDiskWrite.add(io.diskName, io.writeBytesPerSec.toFloat())
+                }
             }
             is Polled.Failed -> Unit
         }
-        val fresh = polled is Polled.Value && !polled.isStale
-        return polled.mapValue { disks ->
+    }
+
+    private fun render(history: DiskHistory, polled: Polled<List<DiskIoRate>>): Polled<DiskSample> =
+        polled.mapValue { disks ->
             DiskSample(
                 disks = disks.map { io ->
                     Disk(
                         io = io,
-                        readHistory = if (fresh) {
-                            history.perDiskRead.add(io.diskName, io.readBytesPerSec.toFloat())
-                        } else {
-                            history.perDiskRead.snapshot(io.diskName)
-                        },
-                        writeHistory = if (fresh) {
-                            history.perDiskWrite.add(io.diskName, io.writeBytesPerSec.toFloat())
-                        } else {
-                            history.perDiskWrite.snapshot(io.diskName)
-                        },
+                        readHistory = history.perDiskRead.snapshot(io.diskName),
+                        writeHistory = history.perDiskWrite.snapshot(io.diskName),
                     )
                 },
                 readHistory = history.read.snapshot(),
                 writeHistory = history.write.snapshot(),
             )
         }
+
+    /**
+     * The server's per-disk rates (`read_bytes` / `write_bytes` are per second on Glances 5, as live), and their sum
+     * per slot over the disks that have a value: the same rule as the live total, which sums every disk reported.
+     */
+    private suspend fun serverHistory(): (DiskHistory.() -> Unit)? {
+        val history = poller.fetchHistory(
+            TelemetryPlugin.DiskIo,
+            listOf(ReadField, WriteField),
+            MetricRingBuffer.DefaultCapacity,
+        ).get() ?: return null
+        val reads = history[ReadField].orEmpty()
+        val writes = history[WriteField].orEmpty()
+        return {
+            reads.prefillInto(perDiskRead)
+            writes.prefillInto(perDiskWrite)
+            read.prefill(reads.sumPerSlot().trailingRun())
+            write.prefill(writes.sumPerSlot().trailingRun())
+        }
+    }
+
+    private companion object {
+        const val ReadField = "read_bytes"
+        const val WriteField = "write_bytes"
     }
 }

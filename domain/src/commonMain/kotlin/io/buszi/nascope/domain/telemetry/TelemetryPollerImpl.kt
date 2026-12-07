@@ -1,7 +1,9 @@
 package io.buszi.nascope.domain.telemetry
 
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.fold
+import com.github.michaelbull.result.map
 import io.buszi.nascope.domain.foreground.AppForegroundState
 import io.buszi.nascope.domain.model.settings.RefreshInterval
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
@@ -9,10 +11,12 @@ import io.buszi.nascope.domain.settings.ObserveRefreshIntervalUseCase
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -22,6 +26,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.annotation.Single
 import kotlin.time.Duration
@@ -75,6 +81,29 @@ internal class TelemetryPollerImpl(
         refreshRequests.tryEmit(Unit)
     }
 
+    /** The source each running loop polls, set before the loop's first `Loading`. */
+    private val loopSources = MutableStateFlow<Map<TelemetryPlugin, TelemetrySource>>(emptyMap())
+
+    override suspend fun fetchHistory(
+        plugin: TelemetryPlugin,
+        fields: List<String>,
+        slots: Int,
+    ): Result<SlotHistory, TelemetryFailure> {
+        val source = loopSources.value[plugin] ?: return Err(TelemetryFailure.PluginUnavailable)
+        val period = observeRefreshInterval().first().seconds.seconds
+        // Enough points to cover the slots at the server's densest spacing; the server keeps at most 1200.
+        val points = (slots * period.inWholeSeconds / DensestServerSpacingSeconds + 1).toInt()
+            .coerceAtMost(MaxServerPoints)
+        return withContext(dispatcher) { source.fetchHistory(plugin.glancesName, fields, item = null, points = points) }
+            .map { history ->
+                history.series.mapValues { (_, items) ->
+                    items.mapValues { (_, values) ->
+                        resampleHistory(history.timestampsEpochSeconds, values, period, slots)
+                    }
+                }
+            }
+    }
+
     private fun <T> poll(
         plugin: TelemetryPlugin,
         fetch: suspend TelemetrySource.() -> Result<T, TelemetryFailure>,
@@ -95,6 +124,11 @@ internal class TelemetryPollerImpl(
         source: TelemetrySource,
         fetch: suspend TelemetrySource.() -> Result<T, TelemetryFailure>,
     ): Flow<Polled<T>> = channelFlow {
+        // fetchHistory asks the source this loop polls; forgotten when the loop ends, unless a newer loop replaced it.
+        loopSources.update { it + (plugin to source) }
+        coroutineContext.job.invokeOnCompletion {
+            loopSources.update { if (it[plugin] === source) it - plugin else it }
+        }
         var current: Polled<T> = Polled.Loading
         var previous: T? = null
         var failures = 0
@@ -168,5 +202,7 @@ internal class TelemetryPollerImpl(
         val MaxSlowPeriod = 30.seconds
         val ForgetAfter = 30.seconds
         const val FailuresBeforeFailed = 3
+        const val DensestServerSpacingSeconds = 2
+        const val MaxServerPoints = 1200
     }
 }

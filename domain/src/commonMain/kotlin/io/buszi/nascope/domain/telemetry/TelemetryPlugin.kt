@@ -12,28 +12,28 @@ internal enum class PollTier {
     Static,
 }
 
-/** The Glances plugins the poller covers and the tier each one is polled in. */
-internal enum class TelemetryPlugin(val tier: PollTier) {
-    Cpu(PollTier.Fast),
-    PerCpu(PollTier.Fast),
-    Mem(PollTier.Fast),
-    MemSwap(PollTier.Fast),
-    Load(PollTier.Fast),
-    Network(PollTier.Fast),
-    Gpu(PollTier.Fast),
-    DiskIo(PollTier.Fast),
+/** The Glances plugins the poller covers, by their name in the API, and the tier each one is polled in. */
+internal enum class TelemetryPlugin(val glancesName: String, val tier: PollTier) {
+    Cpu("cpu", PollTier.Fast),
+    PerCpu("percpu", PollTier.Fast),
+    Mem("mem", PollTier.Fast),
+    MemSwap("memswap", PollTier.Fast),
+    Load("load", PollTier.Fast),
+    Network("network", PollTier.Fast),
+    Gpu("gpu", PollTier.Fast),
+    DiskIo("diskio", PollTier.Fast),
 
-    Fs(PollTier.Slow),
-    Sensors(PollTier.Slow),
-    Containers(PollTier.Slow),
-    Alert(PollTier.Slow),
-    Now(PollTier.Slow),
-    ProcessCount(PollTier.Slow),
-    ProcessList(PollTier.Slow),
-    ProgramList(PollTier.Slow),
-    Uptime(PollTier.Slow),
-    QuickLook(PollTier.Slow),
+    Fs("fs", PollTier.Slow),
+    Sensors("sensors", PollTier.Slow),
+    Containers("containers", PollTier.Slow),
+    Alert("alert", PollTier.Slow),
+    Now("now", PollTier.Slow),
+    ProcessCount("processcount", PollTier.Slow),
+    ProcessList("processlist", PollTier.Slow),
+    ProgramList("programlist", PollTier.Slow),
+    Uptime("uptime", PollTier.Slow),
+    QuickLook("quicklook", PollTier.Slow),
 
-    System(PollTier.Static),
-    PluginsList(PollTier.Static),
+    System("system", PollTier.Static),
+    PluginsList("pluginslist", PollTier.Static),
 }

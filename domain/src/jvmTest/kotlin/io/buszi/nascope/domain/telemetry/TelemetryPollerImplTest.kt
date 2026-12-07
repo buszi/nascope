@@ -7,6 +7,7 @@ import io.buszi.nascope.domain.foreground.AppForegroundState
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.settings.RefreshInterval
 import io.buszi.nascope.domain.model.telemetry.CpuUsage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.SystemInfo
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.domain.settings.ObserveRefreshIntervalUseCase
@@ -379,6 +380,87 @@ class TelemetryPollerImplTest {
             step(60_000)
 
             cpuFetches(1)
+        }
+    }
+
+    @Test
+    fun historyComesFromTheSourceOfThePluginsLoopResampledOntoTheInterval() = runTest {
+        turbineScope {
+            coEvery { source.fetchCpu() } returns Ok(cpu)
+            // Server points every 2 s; the app polls every 5 s.
+            val history = MetricHistory(
+                timestampsEpochSeconds = List(16) { 1_000.0 + it * 2 },
+                series = mapOf("total" to mapOf(null to List(16) { it.toFloat() })),
+            )
+            coEvery { source.fetchHistory("cpu", listOf("total"), null, any()) } returns Ok(history)
+            interval.value = RefreshInterval.S5
+            val turbine = poller.cpu.testIn(this)
+            runCurrent()
+
+            val slots = poller.fetchHistory(TelemetryPlugin.Cpu, listOf("total"), slots = 4)
+
+            assertEquals(Ok(mapOf("total" to mapOf<String?, List<Float?>>(null to listOf(7f, 10f, 12f, 15f)))), slots)
+            // Enough points for 4 slots of 5 s at the server's densest spacing of 2 s.
+            coVerify { source.fetchHistory("cpu", listOf("total"), null, 11) }
+            turbine.cancelAndConsumeItems()
+        }
+    }
+
+    @Test
+    fun historyAsksForAtMostTheServersPoints() = runTest {
+        turbineScope {
+            coEvery { source.fetchCpu() } returns Ok(cpu)
+            coEvery { source.fetchHistory(any(), any(), any(), any()) } returns Ok(MetricHistory.Empty)
+            interval.value = RefreshInterval.S10
+            val turbine = poller.cpu.testIn(this)
+            runCurrent()
+
+            poller.fetchHistory(TelemetryPlugin.Cpu, listOf("total"), slots = 600)
+
+            coVerify { source.fetchHistory("cpu", listOf("total"), null, 1200) }
+            turbine.cancelAndConsumeItems()
+        }
+    }
+
+    @Test
+    fun historyIsUnavailableWhileThePluginsLoopDoesNotRun() = runTest {
+        turbineScope {
+            assertEquals(
+                Err(TelemetryFailure.PluginUnavailable),
+                poller.fetchHistory(TelemetryPlugin.Cpu, listOf("total"), slots = 60),
+            )
+
+            coEvery { source.fetchCpu() } returns Ok(cpu)
+            val turbine = poller.cpu.testIn(this)
+            runCurrent()
+            turbine.cancelAndConsumeItems()
+            runCurrent()
+
+            assertEquals(
+                Err(TelemetryFailure.PluginUnavailable),
+                poller.fetchHistory(TelemetryPlugin.Cpu, listOf("total"), slots = 60),
+            )
+            coVerify(exactly = 0) { source.fetchHistory(any(), any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun historyFollowsTheLoopToANewSource() = runTest {
+        turbineScope {
+            val other = mockk<TelemetrySource>()
+            coEvery { source.fetchCpu() } returns Ok(cpu)
+            coEvery { other.fetchCpu() } returns Ok(cpu)
+            coEvery { other.fetchHistory(any(), any(), any(), any()) } returns Ok(MetricHistory.Empty)
+            val turbine = poller.cpu.testIn(this)
+            runCurrent()
+
+            sources.value = other
+            runCurrent()
+            poller.fetchHistory(TelemetryPlugin.Cpu, listOf("total"), slots = 60)
+
+            coVerify(exactly = 1) { other.fetchHistory("cpu", listOf("total"), null, any()) }
+            coVerify(exactly = 0) { source.fetchHistory(any(), any(), any(), any()) }
+            turbine.cancelAndConsumeItems()
         }
     }
 

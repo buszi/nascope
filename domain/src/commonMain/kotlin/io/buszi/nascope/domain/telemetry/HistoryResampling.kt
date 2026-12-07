@@ -48,3 +48,29 @@ internal fun MetricHistory.resample(
  * watches and every 10 s while idle (measured on 5.0.0); a longer silence is a gap.
  */
 internal val MaxServerPointSpacing: Duration = 30.seconds
+
+/** Server history resampled onto the app's slots: field -> item (`null` for single-value plugins) -> slot values. */
+internal typealias SlotHistory = Map<String, Map<String?, List<Float?>>>
+
+/**
+ * The newest unbroken run of slots, oldest first: what can go into a [MetricRingBuffer]. Slots before the history
+ * starts and before a gap are left out, so a sparkline never spans a gap.
+ */
+internal fun List<Float?>.trailingRun(): List<Float> = takeLastWhile { it != null }.map { it!! }
+
+/** Per slot, the sum of the items that have a value (`null` when none has): a total like the live one. */
+internal fun Map<String?, List<Float?>>.sumPerSlot(): List<Float?> {
+    val slots = values.maxOfOrNull { it.size } ?: return emptyList()
+    return List(slots) { slot ->
+        val present = values.mapNotNull { it.getOrNull(slot) }
+        if (present.isEmpty()) null else present.sum()
+    }
+}
+
+/** Prefills [history] with each item's [trailingRun]; single-value series (`null` item) and empty runs are skipped. */
+internal fun Map<String?, List<Float?>>.prefillInto(history: KeyedMetricHistory<String>) {
+    for ((item, slots) in this) {
+        val run = slots.trailingRun()
+        if (item != null && run.isNotEmpty()) history.prefill(item, run)
+    }
+}

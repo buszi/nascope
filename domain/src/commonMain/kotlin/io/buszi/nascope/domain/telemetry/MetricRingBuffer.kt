@@ -24,6 +24,17 @@ internal class MetricRingBuffer(val capacity: Int = DefaultCapacity) {
         size = 0
     }
 
+    /**
+     * Puts [values] (oldest first, from the server's history) before the samples already held, keeping the newest
+     * [capacity] in all: the live samples taken while the history was on its way stay the newest.
+     */
+    fun prefill(values: List<Float>) {
+        val live = snapshot()
+        clear()
+        values.takeLast(capacity - live.size).forEach(::add)
+        live.forEach(::add)
+    }
+
     /** The samples, oldest first. A copy, so later appends do not change it. */
     fun snapshot(): List<Float> = List(size) { values[(start + it) % capacity] }
 
@@ -42,6 +53,11 @@ internal class KeyedMetricHistory<K> {
         val buffer = buffers.getOrPut(key) { MetricRingBuffer() }
         buffer.add(value)
         return buffer.snapshot()
+    }
+
+    /** [MetricRingBuffer.prefill] for [key]. A key the next fresh value lacks loses its buffer as any other. */
+    fun prefill(key: K, values: List<Float>) {
+        buffers.getOrPut(key) { MetricRingBuffer() }.prefill(values)
     }
 
     /** The current samples of [key], oldest first; empty for an unknown key. */

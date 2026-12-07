@@ -1,7 +1,10 @@
 package io.buszi.nascope.domain.telemetry.impl
 
 import app.cash.turbine.turbineScope
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
 import io.buszi.nascope.domain.foreground.AppForegroundState
+import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.settings.RefreshInterval
 import io.buszi.nascope.domain.model.telemetry.CpuCoreUsage
 import io.buszi.nascope.domain.model.telemetry.CpuUsage
@@ -21,14 +24,19 @@ import io.buszi.nascope.domain.telemetry.ObserveNetworkUseCase
 import io.buszi.nascope.domain.telemetry.ObserveSensorsUseCase
 import io.buszi.nascope.domain.telemetry.ObserveStorageUseCase
 import io.buszi.nascope.domain.telemetry.Polled
+import io.buszi.nascope.domain.telemetry.SlotHistory
+import io.buszi.nascope.domain.telemetry.TelemetryPlugin
 import io.buszi.nascope.domain.telemetry.TelemetryPoller
 import io.buszi.nascope.domain.telemetry.TelemetryPollerImpl
 import io.buszi.nascope.domain.telemetry.TelemetrySource
 import io.buszi.nascope.domain.telemetry.TelemetrySourceProvider
 import io.buszi.nascope.test.TestCoroutineRule
 import io.buszi.nascope.test.cancelAndConsumeItems
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +51,7 @@ import org.junit.Rule
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,6 +80,7 @@ class HistoryUseCasesTest {
         every { poller.diskIo } returns diskIo
         every { poller.networkInterfaces } returns network
         every { poller.gpus } returns gpus
+        coEvery { poller.fetchHistory(any(), any(), any()) } returns Err(TelemetryFailure.PluginUnavailable)
     }
 
     @After
@@ -359,10 +369,188 @@ class HistoryUseCasesTest {
         }
     }
 
-    // Demo source: the 61st poll drops the oldest
+    // Prefill from the server's history
+
+    private fun history(vararg series: Pair<String, Map<String?, List<Float?>>>): SlotHistory = mapOf(*series)
+
+    private fun serverHistory(plugin: TelemetryPlugin, answer: SlotHistory) {
+        coEvery { poller.fetchHistory(plugin, any(), any()) } returns Ok(answer)
+    }
 
     @Test
-    fun withTheDemoSourceSixtyPollsGiveSixtyPointsAndTheSixtyFirstDropsTheOldest() = runTest {
+    fun cpuIsPrefilledBeforeTheFirstLiveSampleFromTheNewestUnbrokenRun() = runTest {
+        turbineScope {
+            serverHistory(TelemetryPlugin.Cpu, history("total" to mapOf(null to listOf(9f, null, 1f, 2f))))
+            val turbine = cpuUseCase().testIn(this)
+            runCurrent()
+            fresh(5f)
+            fresh(6f)
+
+            assertEquals(
+                listOf(listOf(1f, 2f, 5f), listOf(1f, 2f, 5f, 6f)),
+                turbine.cancelAndConsumeItems().cpuData().map { it.usageHistory },
+            )
+            coVerify(exactly = 1) { poller.fetchHistory(TelemetryPlugin.Cpu, listOf("total"), 60) }
+        }
+    }
+
+    @Test
+    fun aPrefillArrivingAfterTheFirstLiveSampleGoesBeforeItAndIsEmittedAtOnce() = runTest {
+        turbineScope {
+            val answer = CompletableDeferred<SlotHistory>()
+            coEvery { poller.fetchHistory(TelemetryPlugin.Cpu, any(), any()) } coAnswers { Ok(answer.await()) }
+            val turbine = cpuUseCase().testIn(this)
+            runCurrent()
+            fresh(5f) // the first live state is not held back
+
+            answer.complete(history("total" to mapOf(null to listOf(1f, 2f))))
+            runCurrent()
+            fresh(6f)
+
+            val states = turbine.cancelAndConsumeItems().cpuData()
+            assertEquals(
+                listOf(listOf(5f), listOf(1f, 2f, 5f), listOf(1f, 2f, 5f, 6f)),
+                states.map { it.usageHistory },
+            )
+            assertEquals(listOf(5f, 5f, 6f), states.map { it.usage.totalPercent })
+        }
+    }
+
+    @Test
+    fun aPrefillKeepsTheNewestSixtyWithTheLiveSamplesLast() = runTest {
+        turbineScope {
+            val answer = CompletableDeferred<SlotHistory>()
+            coEvery { poller.fetchHistory(TelemetryPlugin.Cpu, any(), any()) } coAnswers { Ok(answer.await()) }
+            val turbine = cpuUseCase().testIn(this)
+            runCurrent()
+            fresh(500f)
+            fresh(501f)
+            answer.complete(history("total" to mapOf(null to List(60) { it.toFloat() })))
+            runCurrent()
+
+            val last = turbine.cancelAndConsumeItems().cpuData().last().usageHistory
+            assertEquals((2..59).map { it.toFloat() } + listOf(500f, 501f), last)
+        }
+    }
+
+    @Test
+    fun aFailedOrUnavailableHistoryLeavesTodaysHistory() = runTest {
+        turbineScope {
+            // Glances 3 / 4 answer PluginUnavailable without a request; a failure looks the same here.
+            coEvery { poller.fetchHistory(any(), any(), any()) } returns
+                Err(TelemetryFailure.Connection(ConnectionFailure.Timeout))
+            val turbine = cpuUseCase().testIn(this)
+            runCurrent()
+            fresh(5f)
+            fresh(6f)
+
+            assertEquals(
+                listOf(listOf(5f), listOf(5f, 6f)),
+                turbine.cancelAndConsumeItems().cpuData().map { it.usageHistory },
+            )
+        }
+    }
+
+    @Test
+    fun aLoadingStartsANewPrefillAndALateOneFromBeforeIsDropped() = runTest {
+        turbineScope {
+            val oldServer = CompletableDeferred<SlotHistory>()
+            val newServer = CompletableDeferred<SlotHistory>()
+            val answers = ArrayDeque(listOf(oldServer, newServer))
+            coEvery { poller.fetchHistory(TelemetryPlugin.Cpu, any(), any()) } coAnswers {
+                Ok(answers.removeFirst().await())
+            }
+            val turbine = cpuUseCase().testIn(this)
+            runCurrent()
+            fresh(5f)
+            cpu.value = Polled.Loading // a server switch
+            runCurrent()
+            fresh(7f)
+
+            oldServer.complete(history("total" to mapOf(null to listOf(90f, 91f))))
+            runCurrent()
+            newServer.complete(history("total" to mapOf(null to listOf(1f, 2f))))
+            runCurrent()
+
+            val histories = turbine.cancelAndConsumeItems().cpuData().map { it.usageHistory }
+            assertEquals(listOf(listOf(5f), listOf(7f), listOf(1f, 2f, 7f)), histories)
+            coVerify(exactly = 2) { poller.fetchHistory(TelemetryPlugin.Cpu, any(), any()) }
+        }
+    }
+
+    @Test
+    fun networkIsPrefilledPerInterfaceAndAVanishedInterfaceStillLosesItsBuffer() = runTest {
+        turbineScope {
+            serverHistory(
+                TelemetryPlugin.Network,
+                history(
+                    "bytes_recv" to mapOf("eth0" to listOf(1f, 2f), "eth9" to listOf(8f, 9f)),
+                    "bytes_sent" to mapOf("eth0" to listOf(3f, 4f), "eth9" to listOf(8f, 9f)),
+                ),
+            )
+            val turbine = networkUseCase().testIn(this)
+            runCurrent()
+            network.value = Polled.Value(listOf(nic("eth0", rx = 5)), isStale = false)
+            runCurrent()
+            network.value = Polled.Value(listOf(nic("eth0", rx = 6), nic("eth9", rx = 10)), isStale = false)
+            runCurrent()
+
+            val last = turbine.cancelAndConsumeItems()
+                .filterIsInstance<TelemetryState.Ready<ObserveNetworkUseCase.Data>>().last().data
+            val eth0 = last.interfaces.first { it.usage.name == "eth0" }
+            assertEquals(listOf(1f, 2f, 5f, 6f), eth0.rxHistory)
+            assertEquals(listOf(3f, 4f, 0f, 0f), eth0.txHistory)
+            assertEquals(listOf(10f), last.interfaces.first { it.usage.name == "eth9" }.rxHistory)
+            coVerify { poller.fetchHistory(TelemetryPlugin.Network, listOf("bytes_recv", "bytes_sent"), 60) }
+        }
+    }
+
+    @Test
+    fun storageIsPrefilledPerDiskAndWithTheSumPerSlot() = runTest {
+        turbineScope {
+            serverHistory(
+                TelemetryPlugin.DiskIo,
+                history(
+                    "read_bytes" to mapOf("a" to listOf(null, 10f, 20f), "b" to listOf(1f, null, 2f)),
+                    "write_bytes" to mapOf("a" to listOf(5f, 5f, 5f), "b" to listOf(1f, 1f, 1f)),
+                ),
+            )
+            val turbine = storageUseCase().testIn(this)
+            runCurrent()
+            fileSystems.value = Polled.Value(listOf(mount), isStale = false)
+            runCurrent()
+            diskIo.value = Polled.Value(listOf(DiskIoRate("a", 100, 50), DiskIoRate("b", 1, 2)), isStale = false)
+            runCurrent()
+
+            val data = turbine.cancelAndConsumeItems()
+                .filterIsInstance<TelemetryState.Ready<ObserveStorageUseCase.Data>>().last().data
+            assertEquals(listOf(1f, 10f, 22f, 101f), data.readHistory)
+            assertEquals(listOf(6f, 6f, 6f, 52f), data.writeHistory)
+            assertEquals(listOf(10f, 20f, 100f), data.disks.first { it.io.diskName == "a" }.readHistory)
+            assertEquals(listOf(2f, 1f), data.disks.first { it.io.diskName == "b" }.readHistory)
+        }
+    }
+
+    @Test
+    fun gpuIsPrefilledPerId() = runTest {
+        turbineScope {
+            serverHistory(TelemetryPlugin.Gpu, history("proc" to mapOf("a" to listOf(1f, 2f))))
+            val turbine = gpuUseCase().testIn(this)
+            runCurrent()
+            gpus.value = Polled.Value(listOf(GpuUsage("a", "a", 3f, null, null, null)), isStale = false)
+            runCurrent()
+
+            val data = turbine.cancelAndConsumeItems()
+                .filterIsInstance<TelemetryState.Ready<ObserveGpuUseCase.Data>>().last().data
+            assertEquals(listOf(1f, 2f, 3f), data.gpus.single().utilizationHistory)
+            coVerify { poller.fetchHistory(TelemetryPlugin.Gpu, listOf("proc"), 60) }
+        }
+    }
+
+    // Demo source: full from the first state, then each poll drops the oldest
+
+    @Test
+    fun withTheDemoSourceTheHistoryIsFullFromTheStartAndEachPollDropsTheOldest() = runTest {
         turbineScope {
             val source: TelemetrySource = DemoTelemetrySource(Random(7))
             val provider = mockk<TelemetrySourceProvider> { every { this@mockk.source } returns MutableStateFlow(source) }
@@ -378,12 +566,11 @@ class HistoryUseCasesTest {
             advanceTimeBy(60_000.milliseconds) // polls at 0 s ... 60 s: 61 polls
             runCurrent()
 
-            val histories = turbine.cancelAndConsumeItems().cpuData().map { it.usageHistory }
+            // The per-core loop also moves the state; keep one state per CPU poll.
+            val histories = turbine.cancelAndConsumeItems().cpuData().map { it.usageHistory }.distinct()
             assertEquals(61, histories.size)
-            assertEquals(List(60) { it + 1 }, histories.map { it.size }.take(60))
-            assertEquals(60, histories[59].size)
-            assertEquals(60, histories[60].size)
-            assertEquals(histories[59].drop(1), histories[60].dropLast(1))
+            assertTrue(histories.all { it.size == 60 })
+            for ((older, newer) in histories.zipWithNext()) assertEquals(older.drop(1), newer.dropLast(1))
         }
     }
 

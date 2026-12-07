@@ -3,6 +3,11 @@ package io.buszi.nascope.domain.telemetry
 import io.buszi.nascope.domain.model.telemetry.TelemetryState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -70,6 +75,50 @@ internal fun <T, S, R> Flow<Polled<T>>.withHistory(
 ): Flow<Polled<R>> = kotlinx.coroutines.flow.flow {
     val state = newState()
     collect { emit(onPolled(state, it)) }
+}
+
+/**
+ * [withHistory] whose buffers are also filled from the server's own history (Glances 5). [record] updates the buffers
+ * for each emission and [render] builds the value to emit from them.
+ *
+ * [prefill] fetches the server history and returns how to put it into the state, or `null` when there is none. It
+ * runs when the state is created and again after every `Loading` (a new source, or a pause long enough to forget),
+ * and never delays an emission: live values go on being recorded and emitted while it is on its way. A result that
+ * arrives after a later `Loading` is dropped, so two servers' data never mix. When it lands on a value, that value is
+ * emitted again with the prefilled buffers.
+ */
+internal fun <T, S, R> Flow<Polled<T>>.withHistory(
+    newState: () -> S,
+    record: (state: S, polled: Polled<T>) -> Unit,
+    render: (state: S, polled: Polled<T>) -> Polled<R>,
+    prefill: suspend () -> (S.() -> Unit)?,
+): Flow<Polled<R>> = channelFlow {
+    val state = newState()
+    val lock = Mutex()
+    var last: Polled<T>? = null
+    var epoch = 0
+    var prefilling: Job? = null
+
+    collect { polled ->
+        lock.withLock {
+            if (last == null || polled is Polled.Loading) {
+                prefilling?.cancel()
+                val started = ++epoch
+                prefilling = launch {
+                    val fill = prefill() ?: return@launch
+                    lock.withLock {
+                        if (epoch != started) return@withLock
+                        state.fill()
+                        val current = last
+                        if (current is Polled.Value) send(render(state, current))
+                    }
+                }
+            }
+            record(state, polled)
+            last = polled
+            send(render(state, polled))
+        }
+    }
 }
 
 /** One loop for all collectors: starts with the first, stops with the last, and never replays a stale value. */

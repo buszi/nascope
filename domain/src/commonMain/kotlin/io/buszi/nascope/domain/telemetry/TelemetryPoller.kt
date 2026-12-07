@@ -1,5 +1,6 @@
 package io.buszi.nascope.domain.telemetry
 
+import com.github.michaelbull.result.Result
 import io.buszi.nascope.domain.model.telemetry.ContainerUsage
 import io.buszi.nascope.domain.model.telemetry.CpuCoreUsage
 import io.buszi.nascope.domain.model.telemetry.CpuInfo
@@ -17,6 +18,7 @@ import io.buszi.nascope.domain.model.telemetry.ProgramUsage
 import io.buszi.nascope.domain.model.telemetry.SensorReading
 import io.buszi.nascope.domain.model.telemetry.SwapUsage
 import io.buszi.nascope.domain.model.telemetry.SystemInfo
+import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -44,6 +46,17 @@ internal interface TelemetryPoller {
     val processCount: Flow<Polled<ProcessCount>>
     val processes: Flow<Polled<List<ProcessUsage>>>
     val programs: Flow<Polled<List<ProgramUsage>>>
+
+    /**
+     * The server's own history of [plugin] for [fields] (Glances 5), resampled onto the refresh interval: [slots]
+     * values per series, oldest first, `null` for a slot without a point. Fetched once, on demand, from the source the
+     * plugin's loop polls, so it never comes from another server; `PluginUnavailable` while that loop does not run.
+     */
+    suspend fun fetchHistory(
+        plugin: TelemetryPlugin,
+        fields: List<String>,
+        slots: Int,
+    ): Result<SlotHistory, TelemetryFailure>
 
     /** Makes every running loop poll now instead of waiting for its period. */
     fun refresh()
