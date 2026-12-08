@@ -1,6 +1,7 @@
 package io.buszi.nascope.ui.connection
 
 import kotlin.time.Instant
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnTrustCertificate
 import io.buszi.nascope.ui.common.model.ServerCertificateUi
@@ -355,6 +356,41 @@ class ConnectionEditorViewModelTest {
             assertTrue(finalState.authEnabled)
             assertEquals(1, finalState.usernameFocusRequest)
             assertEquals(ConnectionFailureUi.Unauthorized, finalState.checks.last().failure)
+        }
+    }
+
+    @Test
+    fun connectionEditorViewModelExplainsGlances5sDefaultBindWhenRefusedOnTheDefaultPort() = runTest {
+        turbineScope {
+            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { testConnection(any(), any(), any(), any()) } returns
+                failedTest(Step.ReachHost, ConnectionFailure.ConnectionRefused)
+
+            val viewStateTurbine = viewModel.viewState.testIn(this)
+            runCurrent()
+            viewModel.onViewAction(OnSubmit)
+            runCurrent()
+            assertEquals(
+                ConnectionFailureUi.ConnectionRefusedDefaultPort,
+                viewStateTurbine.cancelAndConsumeItems().last().checks.first().failure,
+            )
+        }
+    }
+
+    @Test
+    fun connectionEditorViewModelShowsGlances5sHostRefusal() = runTest {
+        turbineScope {
+            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { testConnection(any(), any(), any(), any()) } returns
+                failedTest(Step.ReachHost, ConnectionFailure.HostNotAllowed)
+
+            val viewStateTurbine = viewModel.viewState.testIn(this)
+            runCurrent()
+            viewModel.onViewAction(OnSubmit)
+            runCurrent()
+            val finalState = viewStateTurbine.cancelAndConsumeItems().last()
+            assertEquals(ConnectionFailureUi.HostNotAllowed, finalState.checks.first().failure)
+            assertFalse(finalState.authEnabled)
         }
     }
 

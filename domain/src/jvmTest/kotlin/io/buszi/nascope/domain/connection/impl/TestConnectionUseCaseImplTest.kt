@@ -330,6 +330,8 @@ class TestConnectionUseCaseImplTest {
             ConnectionFailure.TlsError,
             ConnectionFailure.UntrustedCertificate(certificate),
             ConnectionFailure.CertificateChanged(certificate),
+            // Glances 5 refusing the host name refuses the older versions' status checks as well.
+            ConnectionFailure.HostNotAllowed,
         )
 
         private val reachHostPassed = listOf(

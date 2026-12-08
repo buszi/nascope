@@ -1,5 +1,6 @@
 package io.buszi.nascope.snapshot
 
+import io.buszi.nascope.domain.model.connection.GlancesApiVersion
 import io.buszi.nascope.domain.model.dashboard.DashboardBrickKey
 import io.buszi.nascope.domain.model.dashboard.DashboardLayout
 
@@ -11,6 +12,8 @@ import io.buszi.nascope.domain.model.dashboard.DashboardLayout
  * - `demo on|off`: demo mode.
  * - `layout default` / `layout order=<key>,<key>,... hidden=<key>,...`: the stored dashboard layout (either part may
  *   be left out; brick keys as in `DashboardBrickId.key`).
+ * - `server <id> <host> <port> <api 3|4|5> [<username> <password>]`: saves an HTTP server profile (the password in
+ *   the in-memory secret store) and makes it the active one, e.g. a local Glances to see the real connection errors.
  *
  * App (the app is shown by `start`, or by the first command below):
  * - `start`: shows the app.
@@ -33,6 +36,19 @@ internal object SnapshotScript {
 
     data class Demo(override val line: Int, val enabled: Boolean) : Command
     data class Layout(override val line: Int, val layout: DashboardLayout) : Command
+    data class Server(
+        override val line: Int,
+        val id: String,
+        val host: String,
+        val port: Int,
+        val apiVersion: GlancesApiVersion,
+        val username: String?,
+        val password: String?,
+    ) : Command {
+        /** Printed with each command run: never the password. */
+        override fun toString(): String =
+            "Server(line=$line, id=$id, host=$host, port=$port, api=${apiVersion.pathSegment}, username=$username)"
+    }
     data class Start(override val line: Int) : Command
     data class Size(override val line: Int, val width: Int, val height: Int) : Command
     data class Wait(override val line: Int, val millis: Long) : Command
@@ -68,6 +84,15 @@ internal object SnapshotScript {
                 Demo(line, args[0] == "on")
             }
             "layout" -> Layout(line, parseLayout(line, args))
+            "server" -> {
+                require(args.size == 4 || args.size == 6) {
+                    "line $line: server <id> <host> <port> <api> [<user> <password>]"
+                }
+                val version = requireNotNull(GlancesApiVersion.entries.firstOrNull { it.pathSegment == args[3] }) {
+                    "line $line: api is 3, 4 or 5: ${args[3]}"
+                }
+                Server(line, name(args[0]), args[1], int(args[2]), version, args.getOrNull(4), args.getOrNull(5))
+            }
             "start" -> Start(line).also { arity(0) }
             "size" -> {
                 arity(2)

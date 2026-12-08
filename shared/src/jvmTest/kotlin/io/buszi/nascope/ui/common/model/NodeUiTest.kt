@@ -1,5 +1,6 @@
 package io.buszi.nascope.ui.common.model
 
+import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.connection.GlancesApiVersion
 import io.buszi.nascope.domain.model.connection.ServerAddress
 import io.buszi.nascope.domain.model.connection.ServerAuth
@@ -62,6 +63,46 @@ class NodeUiTest {
         assertEquals(true, untrusted.isCertificateUntrusted)
         assertEquals(false, untrusted.isPasswordMissing)
         assertEquals(listOf(true, true, false), listOf(untrusted, missing, offline).map { it.needsAttention })
+    }
+
+    @Test
+    fun aRefusedPasswordOffersToEnterItAndExplainsTheGlances5Change() {
+        val refused = NodeUi.from(
+            alpha,
+            isActive = true,
+            connectionStatus = ConnectionStatusUi.Offline,
+            failure = ConnectionFailure.Unauthorized,
+        )
+        assertEquals(true, refused.isPasswordRejected)
+        assertEquals(true, refused.needsAttention)
+        assertEquals(ConnectionFailureUi.Unauthorized, refused.failureMessage)
+        // Locked out after failed logins: the password is the likely cause too.
+        assertEquals(
+            true,
+            NodeUi.from(alpha, isActive = true, failure = ConnectionFailure.TooManyRequests).isPasswordRejected,
+        )
+    }
+
+    @Test
+    fun theFailureIsExplainedOnlyForTheActiveNodeAndNotTwice() {
+        val hostRefused = NodeUi.from(alpha, isActive = true, failure = ConnectionFailure.HostNotAllowed)
+        assertEquals(ConnectionFailureUi.HostNotAllowed, hostRefused.failureMessage)
+        assertEquals(false, hostRefused.needsAttention)
+        // alpha uses Glances' default port.
+        assertEquals(
+            ConnectionFailureUi.ConnectionRefusedDefaultPort,
+            NodeUi.from(alpha, isActive = true, failure = ConnectionFailure.ConnectionRefused).failureMessage,
+        )
+        assertNull(NodeUi.from(alpha, isActive = false, failure = ConnectionFailure.HostNotAllowed).failure)
+        // The card already says it in its own words.
+        val missing = NodeUi.from(
+            alpha,
+            isActive = true,
+            connectionStatus = ConnectionStatusUi.PasswordMissing,
+            failure = ConnectionFailure.PasswordMissing,
+        )
+        assertNull(missing.failureMessage)
+        assertNull(NodeUi.from(alpha, isActive = true, connectionStatus = ConnectionStatusUi.Online).failureMessage)
     }
 
     @Test

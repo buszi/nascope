@@ -1,6 +1,7 @@
 package io.buszi.nascope.ui.common.model
 
 import androidx.compose.runtime.Immutable
+import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.connection.ServerProfile
 import io.buszi.nascope.domain.model.connection.ServerProfileId
 
@@ -9,6 +10,7 @@ import io.buszi.nascope.domain.model.connection.ServerProfileId
  *
  * @param isActive Whether the app currently shows this server's data.
  * @param connectionStatus Live status; only known for the active server.
+ * @param failure Why the active server is offline; `null` while it is not.
  */
 @Immutable
 data class NodeUi(
@@ -19,6 +21,7 @@ data class NodeUi(
     val protocol: ServerProtocolUi,
     val isActive: Boolean = false,
     val connectionStatus: ConnectionStatusUi? = null,
+    val failure: ConnectionFailureUi? = null,
 ) {
     /** `host:port`, with IPv6 literals in brackets. */
     val address: String
@@ -32,15 +35,30 @@ data class NodeUi(
     val isCertificateUntrusted: Boolean
         get() = connectionStatus == ConnectionStatusUi.CertificateUntrusted
 
+    /**
+     * The server refused the saved credentials (after an upgrade to Glances 5, too), or locked the device out after
+     * failed logins; the card offers to enter them.
+     */
+    val isPasswordRejected: Boolean
+        get() = failure == ConnectionFailureUi.Unauthorized || failure == ConnectionFailureUi.TooManyRequests
+
     /** Something only the editor can fix: the card leads there with a primary action instead of "Edit". */
     val needsAttention: Boolean
-        get() = isPasswordMissing || isCertificateUntrusted
+        get() = isPasswordMissing || isPasswordRejected || isCertificateUntrusted
+
+    /**
+     * The failure the card explains in words, with what to change; `null` when there is none or when the card
+     * already names it (missing password, untrusted certificate).
+     */
+    val failureMessage: ConnectionFailureUi?
+        get() = failure.takeUnless { isPasswordMissing || isCertificateUntrusted }
 
     companion object {
         fun from(
             data: ServerProfile,
             isActive: Boolean = false,
             connectionStatus: ConnectionStatusUi? = null,
+            failure: ConnectionFailure? = null,
         ) = NodeUi(
             id = data.id.value,
             alias = data.alias,
@@ -49,13 +67,20 @@ data class NodeUi(
             protocol = ServerProtocolUi.from(data.address.protocol),
             isActive = isActive,
             connectionStatus = connectionStatus.takeIf { isActive },
+            failure = failure?.takeIf { isActive }?.let { ConnectionFailureUi.from(it, data.address.port) },
         )
 
-        /** Maps the stored profiles; only the one with [activeId] is marked active and carries [activeStatus]. */
+        /**
+         * Maps the stored profiles; only the one with [activeId] is marked active and carries [activeStatus] and
+         * [activeFailure].
+         */
         fun from(
             data: List<ServerProfile>,
             activeId: ServerProfileId?,
             activeStatus: ConnectionStatusUi?,
-        ): List<NodeUi> = data.map { from(it, isActive = it.id == activeId, connectionStatus = activeStatus) }
+            activeFailure: ConnectionFailure? = null,
+        ): List<NodeUi> = data.map {
+            from(it, isActive = it.id == activeId, connectionStatus = activeStatus, failure = activeFailure)
+        }
     }
 }

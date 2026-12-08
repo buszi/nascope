@@ -49,6 +49,34 @@ class KtorGlancesConnectionClientTest {
     }
 
     @Test
+    fun glances5HostHeaderRefusalIsHostNotAllowedOnEveryRequest() = runTest {
+        // Glances 5.0.0's answer, verified locally: loopback bind behind a proxy, or a name not in webui_allowed_hosts.
+        val refusing = GlancesTestClient.responding(HttpStatusCode.BadRequest, "Invalid host header")
+        for (version in GlancesApiVersion.entries) {
+            assertEquals(
+                ConnectionFailure.HostNotAllowed,
+                refusing.client.fetchStatus(ADDRESS, version, trustedCertificate = null),
+            )
+            assertEquals(
+                ConnectionFailure.HostNotAllowed,
+                refusing.client.verifyAccess(ADDRESS, version, credentials = null, trustedCertificate = null),
+            )
+        }
+        // Glances 5's lockout after failed logins (`auth_fail_per_minute`).
+        assertEquals(
+            ConnectionFailure.TooManyRequests,
+            GlancesTestClient.responding(HttpStatusCode.TooManyRequests, """{"detail":"Too many requests"}""")
+                .client.verifyAccess(ADDRESS, GlancesApiVersion.V5, credentials = null, trustedCertificate = null),
+        )
+        // Any other 400 stays unexpected.
+        assertEquals(
+            ConnectionFailure.Unexpected("HTTP 400"),
+            GlancesTestClient.responding(HttpStatusCode.BadRequest, """{"detail":"bad"}""")
+                .client.fetchStatus(ADDRESS, GlancesApiVersion.V5, trustedCertificate = null),
+        )
+    }
+
+    @Test
     fun fetchStatusAcceptsGlances3ActiveText() = runTest {
         val test = GlancesTestClient.responding(HttpStatusCode.OK, "Active")
         assertNull(test.client.fetchStatus(ADDRESS, GlancesApiVersion.V3, trustedCertificate = null))

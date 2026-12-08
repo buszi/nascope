@@ -1,8 +1,11 @@
 package io.buszi.nascope.domain.telemetry
 
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.mapError
+import io.buszi.nascope.domain.connection.RefusedCredentials
 import io.buszi.nascope.domain.connection.toServerConnection
 import io.buszi.nascope.domain.model.connection.ServerConnection
 import io.buszi.nascope.domain.model.connection.ServerProfile
@@ -41,14 +44,26 @@ internal class LiveTelemetrySource(
     private val client: GlancesTelemetryClient,
     private val secretStore: SecretStore,
     private val dispatcher: CoroutineDispatcher,
+    /** `null` keeps no record (tests of the source alone). */
+    private val refusedCredentials: RefusedCredentials? = null,
 ) : TelemetrySource {
 
+    /** Credentials the server refused are not sent again for a while: see [RefusedCredentials]. */
     private suspend fun <T> call(
         block: suspend GlancesTelemetryClient.(ServerConnection) -> Result<T, TelemetryFailure>,
     ): Result<T, TelemetryFailure> = withContext(dispatcher) {
         profile.toServerConnection(secretStore)
             .mapError { TelemetryFailure.Connection(it) }
-            .andThen { client.block(it) }
+            .andThen { connection ->
+                refusedCredentials?.refusal(profile.id, connection.credentials)?.let {
+                    return@andThen Err(TelemetryFailure.Connection(it))
+                }
+                client.block(connection).also { result ->
+                    // Any answer but a connection failure got past the login (a missing plugin included).
+                    val failure = (result.getError() as? TelemetryFailure.Connection)?.failure
+                    refusedCredentials?.record(profile.id, connection.credentials, failure)
+                }
+            }
     }
 
     override suspend fun fetchPlugins(): Result<Set<String>, TelemetryFailure> = call { fetchPlugins(it) }

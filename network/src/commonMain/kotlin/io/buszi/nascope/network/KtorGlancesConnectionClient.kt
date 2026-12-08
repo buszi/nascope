@@ -50,6 +50,7 @@ internal class KtorGlancesConnectionClient(
         is GlancesHttpResult.Response -> when (result.status) {
             HttpStatusCode.OK -> if (isGlancesBody(result.body)) null else ConnectionFailure.NotGlances
             HttpStatusCode.Unauthorized -> ConnectionFailure.Unauthorized
+            HttpStatusCode.TooManyRequests -> ConnectionFailure.TooManyRequests
             HttpStatusCode.NotFound -> ConnectionFailure.NotGlances
             else -> ConnectionFailure.Unexpected("HTTP ${result.status.value}")
         }

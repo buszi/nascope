@@ -28,6 +28,7 @@ class TestTagsTest {
     fun keyedTagsUseSnakeCaseOrSlugOfTheKey() {
         assertEquals("storage_sort_usage", TestTags.storageSort("Usage"))
         assertEquals("cpu_sort_frequency", TestTags.cpuSort("Frequency"))
+        assertEquals("nodes_failure_alpha", TestTags.nodesFailure("alpha"))
         assertEquals("process_sort_memory", TestTags.processSort("Memory"))
         assertEquals("containers_filter_restarting", TestTags.containersFilter("Restarting"))
         assertEquals("process_filter_disk_sleep", TestTags.processFilter("DiskSleep"))

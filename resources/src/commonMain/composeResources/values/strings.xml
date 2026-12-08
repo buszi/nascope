@@ -399,12 +399,15 @@
     <string name="connection_secret_not_persisted">This device has no secure storage, so the password is only kept until the app closes. You will be asked for it again after a restart.</string>
     <string name="connection_failure_unknown_host">Host not found. Check the host name or address.</string>
     <string name="connection_failure_connection_refused">Connection refused. Check the port and that Glances runs with its web server enabled.</string>
+    <string name="connection_failure_connection_refused_default_port">Connection refused. Check the port and that Glances runs with its web server enabled. Glances 5 listens on 127.0.0.1 only by default: to reach it from other devices, start it with -B 0.0.0.0 or set bind_address under [outputs] in glances.conf.</string>
     <string name="connection_failure_timeout">The server did not answer in time. Check the address and your network.</string>
     <string name="connection_failure_tls_error">The secure connection failed. Check the certificate or use HTTP.</string>
     <string name="connection_failure_untrusted_certificate">The server's certificate is not trusted: it is self-signed, expired or from an unknown issuer.</string>
     <string name="connection_failure_certificate_changed">The server presents a different certificate than the one you trusted.</string>
     <string name="connection_failure_not_glances">This does not look like a Glances server. Check the host, port and API version.</string>
-    <string name="connection_failure_unauthorized">Access denied. This server needs a valid username and password.</string>
+    <string name="connection_failure_unauthorized">Access denied. This server needs a valid username and password. After an upgrade to Glances 5, set the password again on the server: Glances 4 passwords no longer work. Run glances --set-password and paste the result as password under [outputs] in glances.conf.</string>
+    <string name="connection_failure_too_many_requests">The server turns this device away for a while after too many failed logins. Check the username and password, then try again in a minute. After an upgrade to Glances 5, set the password again on the server with glances --set-password.</string>
+    <string name="connection_failure_host_not_allowed">Glances 5 does not accept the name you reach it by. Add this host name to webui_allowed_hosts under [outputs] in the server's glances.conf.</string>
     <string name="connection_failure_password_missing">No password is saved for this server on this device. Enter it again.</string>
     <string name="connection_failure_unexpected">Something unexpected went wrong while connecting.</string>
     <string name="connection_error_alias_blank">Enter a name for this server</string>

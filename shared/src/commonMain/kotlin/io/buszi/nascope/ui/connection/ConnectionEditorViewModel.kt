@@ -13,8 +13,8 @@ import io.buszi.nascope.domain.model.connection.CertificateFingerprint
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.connection.GlancesApiVersion
 import io.buszi.nascope.domain.model.connection.ServerAddress
-import io.buszi.nascope.domain.model.connection.ServerCertificate
 import io.buszi.nascope.domain.model.connection.ServerAuth
+import io.buszi.nascope.domain.model.connection.ServerCertificate
 import io.buszi.nascope.domain.model.connection.ServerCredentials
 import io.buszi.nascope.domain.model.connection.ServerProfile
 import io.buszi.nascope.domain.model.connection.ServerProfileId
@@ -169,7 +169,7 @@ class ConnectionEditorViewModel(
     }
 
     private fun onTestFailed(event: Event.Failed, address: ServerAddress) {
-        val failure = ConnectionFailureUi.from(event.failure)
+        val failure = ConnectionFailureUi.from(event.failure, address.port)
         updateCheck(event.step) { it.copy(status = ConnectionCheckStatusUi.Failed, failure = failure) }
         offeredCertificate = event.failure.refusedCertificate()?.let { TrustedCertificate(address, it.fingerprint) }
         mutableViewState.update { state ->

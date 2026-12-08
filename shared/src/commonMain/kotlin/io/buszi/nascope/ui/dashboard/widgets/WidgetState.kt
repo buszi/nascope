@@ -110,8 +110,8 @@ fun TelemetryState<*>.toWidgetState(onRetry: () -> Unit): WidgetState = when (th
 }
 
 /**
- * What an offline widget offers. Retrying cannot fix a missing password or an untrusted certificate: those are
- * fixed in the active server's editor, opened through [LocalOpenActiveServerEditor].
+ * What an offline widget offers. Retrying cannot fix a missing or refused password or an untrusted certificate:
+ * those are fixed in the active server's editor, opened through [LocalOpenActiveServerEditor].
  */
 enum class OfflineActionUi {
     Reconnect,
@@ -121,7 +121,11 @@ enum class OfflineActionUi {
 
     companion object {
         fun from(data: ConnectionFailure): OfflineActionUi = when (data) {
-            ConnectionFailure.PasswordMissing -> EnterPassword
+            // A refused password, e.g. one set under Glances 4 after an upgrade to Glances 5.
+            ConnectionFailure.PasswordMissing,
+            ConnectionFailure.Unauthorized,
+            ConnectionFailure.TooManyRequests,
+            -> EnterPassword
             is ConnectionFailure.UntrustedCertificate, is ConnectionFailure.CertificateChanged -> ReviewCertificate
             else -> Reconnect
         }

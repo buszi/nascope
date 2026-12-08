@@ -6,6 +6,7 @@ import io.buszi.nascope.domain.connection.ObserveConnectionStatusUseCase
 import io.buszi.nascope.domain.connection.ObserveConnectionStatusUseCase.Status
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase.Session
+import io.buszi.nascope.domain.connection.RefusedCredentials
 import io.buszi.nascope.domain.connection.toServerConnection
 import io.buszi.nascope.domain.foreground.AppForegroundState
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
@@ -22,8 +23,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -38,8 +39,14 @@ import kotlin.time.Duration.Companion.milliseconds
  *
  * When a check finds no Glances API at the stored version (the server was upgraded or downgraded), the other
  * versions are probed, newest first. The first one that answers as Glances **and** accepts the stored credentials
- * is saved to the profile; the profile change restarts the loop (and the telemetry) on that version. Until one
- * answers, the server stays offline with `NotGlances`.
+ * is saved to the profile; the profile change restarts the loop (and the telemetry) on that version. When none
+ * accepts them but one answers as Glances and refuses them, that one is saved instead, so the next check reports
+ * `Unauthorized` and the user is asked for the password (a server upgraded to Glances 5 needs it set again), not
+ * `NotGlances`. Until one answers, the server stays offline with `NotGlances`.
+ *
+ * A check refused as `Unauthorized` probes the newer versions the same way: Glances 5 refuses a Glances 4 path
+ * before routing it, so an upgraded server first looks like one that only changed its password. Refused
+ * credentials are then sent again only once a minute ([RefusedCredentials]), so the app never locks itself out.
  *
  * A single polling loop serves all collectors. It starts with the first collector, stops when the last
  * one leaves, and restarts from `Connecting` when the connected profile changes.
@@ -52,6 +59,7 @@ internal class ObserveConnectionStatusUseCaseImpl(
     private val secretStore: SecretStore,
     private val profileStore: ServerProfileStore,
     private val appForegroundState: AppForegroundState,
+    private val refusedCredentials: RefusedCredentials,
     applicationScope: CoroutineScope,
     dispatcher: CoroutineDispatcher,
 ) : ObserveConnectionStatusUseCase {
@@ -87,11 +95,16 @@ internal class ObserveConnectionStatusUseCaseImpl(
         while (true) {
             val connection = profile.toServerConnection(secretStore)
             val failure = connection.mapBoth(
-                success = { client.verifyAccess(it.address, it.apiVersion, it.credentials, it.trustedCertificate) },
+                success = { verifyAccess(profile, it) },
                 failure = { it },
             )
-            if (failure == ConnectionFailure.NotGlances) {
-                val detected = connection.get()?.let { detectOtherApiVersion(it) }
+            val probed = when (failure) {
+                ConnectionFailure.NotGlances -> GlancesApiVersion.entries.filter { it != profile.apiVersion }
+                ConnectionFailure.Unauthorized -> GlancesApiVersion.entries.filter { it > profile.apiVersion }
+                else -> emptyList()
+            }
+            if (probed.isNotEmpty()) {
+                val detected = connection.get()?.let { detectApiVersion(it, probed) }
                 if (detected != null) {
                     // The session follows the saved profile and restarts this loop; nothing more to emit here.
                     profileStore.upsert(profile.copy(apiVersion = detected))
@@ -103,20 +116,46 @@ internal class ObserveConnectionStatusUseCaseImpl(
         }
     }
 
-    /** The newest other API version that answers as Glances and grants access; `null` when none does. */
-    private suspend fun detectOtherApiVersion(connection: ServerConnection): GlancesApiVersion? =
-        GlancesApiVersion.entries.reversed().filter { it != connection.apiVersion }.firstOrNull { version ->
+    /** A refusal of the same credentials stands for a while without a request (see [RefusedCredentials]). */
+    private suspend fun verifyAccess(profile: ServerProfile, connection: ServerConnection): ConnectionFailure? {
+        refusedCredentials.refusal(profile.id, connection.credentials)?.let { return it }
+        return client.verifyAccess(
+            connection.address,
+            connection.apiVersion,
+            connection.credentials,
+            connection.trustedCertificate,
+        ).also { refusedCredentials.record(profile.id, connection.credentials, it) }
+    }
+
+    /**
+     * The newest of [versions] that answers as Glances and grants access; else the newest that answers and refuses
+     * the credentials; `null` when none answers.
+     */
+    private suspend fun detectApiVersion(
+        connection: ServerConnection,
+        versions: List<GlancesApiVersion>,
+    ): GlancesApiVersion? {
+        var refusing: GlancesApiVersion? = null
+        for (version in versions.sortedDescending()) {
             val status = client.fetchStatus(connection.address, version, connection.trustedCertificate)
             // A password-protected Glances 3 also protects its status endpoint (see TestConnectionUseCaseImpl).
             val answers = status == null ||
                 (version == GlancesApiVersion.V3 && status == ConnectionFailure.Unauthorized)
-            answers && client.verifyAccess(
+            if (!answers) continue
+            val access = client.verifyAccess(
                 connection.address,
                 version,
                 connection.credentials,
                 connection.trustedCertificate,
-            ) == null
+            )
+            when (access) {
+                null -> return version
+                ConnectionFailure.Unauthorized -> if (refusing == null) refusing = version
+                else -> Unit
+            }
         }
+        return refusing
+    }
 
     private companion object {
         const val PollIntervalMillis = 5_000L

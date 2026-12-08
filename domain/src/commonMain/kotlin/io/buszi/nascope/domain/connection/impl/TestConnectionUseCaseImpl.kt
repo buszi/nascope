@@ -96,6 +96,8 @@ internal class TestConnectionUseCaseImpl(
         ConnectionFailure.TlsError,
         is ConnectionFailure.UntrustedCertificate,
         is ConnectionFailure.CertificateChanged,
+        // Glances 5 answers every request so, the status checks of the other versions included.
+        ConnectionFailure.HostNotAllowed,
         -> true
 
         else -> false

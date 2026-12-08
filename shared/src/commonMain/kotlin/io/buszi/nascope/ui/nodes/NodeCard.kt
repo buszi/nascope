@@ -15,13 +15,13 @@ import io.buszi.nascope.resources.nodes_action_delete
 import io.buszi.nascope.resources.nodes_action_edit
 import io.buszi.nascope.resources.nodes_action_enter_password
 import io.buszi.nascope.resources.nodes_action_review_certificate
-import io.buszi.nascope.resources.nodes_certificate_untrusted
-import io.buszi.nascope.resources.nodes_password_missing
 import io.buszi.nascope.resources.nodes_action_use
+import io.buszi.nascope.resources.nodes_certificate_untrusted
 import io.buszi.nascope.resources.nodes_delete_cancel
 import io.buszi.nascope.resources.nodes_delete_confirm
 import io.buszi.nascope.resources.nodes_delete_prompt
 import io.buszi.nascope.resources.nodes_marker_active
+import io.buszi.nascope.resources.nodes_password_missing
 import io.buszi.nascope.ui.common.components.badges.StatusDot
 import io.buszi.nascope.ui.common.components.badges.TagChip
 import io.buszi.nascope.ui.common.components.buttons.ButtonSize
@@ -101,6 +101,15 @@ fun NodeCard(
                 )
             }
 
+            node.failureMessage?.let { failure ->
+                Text(
+                    text = stringResource(failure.messageRes),
+                    style = AppTheme.typography.bodySm,
+                    color = AppTheme.colors.critical,
+                    modifier = Modifier.testTag(TestTags.nodesFailure(node.id)),
+                )
+            }
+
             if (isConfirmingDelete) {
                 Text(
                     text = stringResource(Res.string.nodes_delete_prompt, node.alias),
@@ -147,11 +156,11 @@ fun NodeCard(
                         .minimumTouchTarget()
                         .testTag(TestTags.nodesEdit(node.id))
                     if (node.needsAttention) {
-                        // The fix is in the editor: it focuses a missing password, and its connection test offers
-                        // an untrusted certificate for review.
+                        // The fix is in the editor: it focuses a missing password, takes a refused one, and its
+                        // connection test offers an untrusted certificate for review.
                         PrimaryButton(
                             text = stringResource(
-                                if (node.isPasswordMissing) {
+                                if (node.isPasswordMissing || node.isPasswordRejected) {
                                     Res.string.nodes_action_enter_password
                                 } else {
                                     Res.string.nodes_action_review_certificate

@@ -4,6 +4,7 @@ import app.cash.turbine.turbineScope
 import io.buszi.nascope.domain.connection.ObserveConnectionStatusUseCase.Status
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase.Session
+import io.buszi.nascope.domain.connection.RefusedCredentials
 import io.buszi.nascope.domain.foreground.AppForegroundState
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.connection.GlancesApiVersion
@@ -56,6 +57,7 @@ class ObserveConnectionStatusUseCaseImplTest {
             secretStore = secretStore,
             profileStore = profileStore,
             appForegroundState = appForegroundState,
+            refusedCredentials = RefusedCredentials(coroutineRule.dispatcher.scheduler.timeSource),
             applicationScope = applicationScope,
             dispatcher = coroutineRule.dispatcher,
         )
@@ -409,6 +411,98 @@ class ObserveConnectionStatusUseCaseImplTest {
 
             assertEquals(listOf(Status.Connecting), statusTurbine.cancelAndConsumeItems())
             coVerify(exactly = 1) { profileStore.upsert(protectedProfile.copy(apiVersion = GlancesApiVersion.V4)) }
+        }
+    }
+
+    @Test
+    fun observeConnectionStatusUseCaseSavesAnUpgradedVersionThatRefusesTheCredentialsSoItAsksForThePassword() =
+        runTest {
+            turbineScope {
+                val profile = protectedProfile.copy(apiVersion = GlancesApiVersion.V4)
+                every { observeSession() } returns MutableStateFlow(Session.Connected(profile))
+                coEvery { secretStore.get(profile.id) } returns "secret"
+                val credentials = ServerCredentials("glances", "secret")
+                coEvery { client.verifyAccess(profile.address, GlancesApiVersion.V4, credentials, null) } returns
+                    ConnectionFailure.NotGlances
+                // Glances 5 answers, but its password was set again (or not yet): the stored one is refused.
+                coEvery { client.fetchStatus(profile.address, GlancesApiVersion.V5, null) } returns null
+                coEvery { client.verifyAccess(profile.address, GlancesApiVersion.V5, credentials, null) } returns
+                    ConnectionFailure.Unauthorized
+                coEvery { client.fetchStatus(profile.address, GlancesApiVersion.V3, null) } returns
+                    ConnectionFailure.NotGlances
+
+                val statusTurbine = useCase().testIn(this)
+                runCurrent()
+
+                assertEquals(listOf(Status.Connecting), statusTurbine.cancelAndConsumeItems())
+                coVerify(exactly = 1) { profileStore.upsert(profile.copy(apiVersion = GlancesApiVersion.V5)) }
+            }
+        }
+
+    @Test
+    fun observeConnectionStatusUseCaseProbesNewerVersionsWhenTheStoredOneRefusesTheCredentials() = runTest {
+        turbineScope {
+            every { observeSession() } returns MutableStateFlow(Session.Connected(openProfile))
+            // Glances 5 refuses a Glances 4 path before routing it.
+            coEvery { client.verifyAccess(openProfile.address, GlancesApiVersion.V4, null, null) } returns
+                ConnectionFailure.Unauthorized
+            coEvery { client.fetchStatus(openProfile.address, GlancesApiVersion.V5, null) } returns null
+            coEvery { client.verifyAccess(openProfile.address, GlancesApiVersion.V5, null, null) } returns
+                ConnectionFailure.Unauthorized
+
+            val statusTurbine = useCase().testIn(this)
+            runCurrent()
+
+            assertEquals(listOf(Status.Connecting), statusTurbine.cancelAndConsumeItems())
+            coVerify(exactly = 1) { profileStore.upsert(openProfile.copy(apiVersion = GlancesApiVersion.V5)) }
+        }
+    }
+
+    @Test
+    fun observeConnectionStatusUseCaseReportsUnauthorizedWhenNoNewerVersionAnswers() = runTest {
+        turbineScope {
+            every { observeSession() } returns MutableStateFlow(Session.Connected(openProfile))
+            coEvery { client.verifyAccess(openProfile.address, GlancesApiVersion.V4, null, null) } returns
+                ConnectionFailure.Unauthorized
+            coEvery { client.fetchStatus(openProfile.address, GlancesApiVersion.V5, null) } returns
+                ConnectionFailure.NotGlances
+
+            val statusTurbine = useCase().testIn(this)
+            runCurrent()
+
+            assertEquals(
+                listOf(Status.Connecting, Status.Offline(ConnectionFailure.Unauthorized)),
+                statusTurbine.cancelAndConsumeItems(),
+            )
+            coVerify(exactly = 0) { client.fetchStatus(any(), GlancesApiVersion.V3, any()) }
+            coVerify(exactly = 0) { profileStore.upsert(any()) }
+        }
+    }
+
+    @Test
+    fun observeConnectionStatusUseCaseSendsRefusedCredentialsAgainOnlyOnceAMinute() = runTest {
+        turbineScope {
+            val profile = protectedProfile.copy(apiVersion = GlancesApiVersion.V5)
+            val credentials = ServerCredentials("glances", "secret")
+            every { observeSession() } returns MutableStateFlow(Session.Connected(profile))
+            coEvery { secretStore.get(profile.id) } returns "secret"
+            coEvery { client.verifyAccess(profile.address, GlancesApiVersion.V5, credentials, null) } returnsMany
+                listOf(ConnectionFailure.Unauthorized, null)
+
+            val statusTurbine = useCase().testIn(this)
+            runCurrent()
+            // Glances 5 locks an address out after 10 failed logins a minute: a check every 5 s must not repeat it.
+            advanceTimeBy(59_000)
+            runCurrent()
+            coVerify(exactly = 1) { client.verifyAccess(any(), any(), any(), any()) }
+
+            advanceTimeBy(1_000)
+            runCurrent()
+            coVerify(exactly = 2) { client.verifyAccess(any(), any(), any(), any()) }
+            assertEquals(
+                listOf(Status.Connecting, Status.Offline(ConnectionFailure.Unauthorized), Status.Online),
+                statusTurbine.cancelAndConsumeItems(),
+            )
         }
     }
 

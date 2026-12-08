@@ -3,6 +3,7 @@ package io.buszi.nascope.domain.telemetry
 import app.cash.turbine.test
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase.Session
+import io.buszi.nascope.domain.connection.RefusedCredentials
 import io.buszi.nascope.domain.model.connection.GlancesApiVersion
 import io.buszi.nascope.domain.model.connection.ServerAddress
 import io.buszi.nascope.domain.model.connection.ServerAuth
@@ -23,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.time.TimeSource
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TelemetrySourceProviderImplTest {
@@ -37,6 +39,7 @@ class TelemetrySourceProviderImplTest {
         observeSession = observeSession,
         client = mockk<GlancesTelemetryClient>(),
         secretStore = mockk<SecretStore>(),
+        refusedCredentials = RefusedCredentials(TimeSource.Monotonic),
         dispatcher = coroutineRule.dispatcher,
     )
 
@@ -74,7 +77,13 @@ class TelemetrySourceProviderImplTest {
         every { observeSession() } returns kotlinx.coroutines.flow.flowOf(
             Session.Connected(profile()), Session.Connected(profile()),
         )
-        val provider = TelemetrySourceProviderImpl(observeSession, mockk(), mockk(), coroutineRule.dispatcher)
+        val provider = TelemetrySourceProviderImpl(
+            observeSession,
+            mockk(),
+            mockk(),
+            RefusedCredentials(TimeSource.Monotonic),
+            coroutineRule.dispatcher,
+        )
         provider.source.test {
             assertIs<LiveTelemetrySource>(awaitItem())
             awaitComplete()

@@ -38,6 +38,9 @@ object TestTags {
     fun nodesDelete(id: String): String = "nodes_delete_${id.slug()}"
     fun nodesPasswordMissing(id: String): String = "nodes_password_missing_${id.slug()}"
     fun nodesCertificateUntrusted(id: String): String = "nodes_certificate_untrusted_${id.slug()}"
+
+    /** Why the active node is offline and what to change, e.g. Glances 5's refused host name. */
+    fun nodesFailure(id: String): String = "nodes_failure_${id.slug()}"
     const val NodesDeleteConfirm: String = "nodes_delete_confirm"
     const val NodesDeleteCancel: String = "nodes_delete_cancel"
     const val NodesDemoNotice: String = "nodes_demo_notice"

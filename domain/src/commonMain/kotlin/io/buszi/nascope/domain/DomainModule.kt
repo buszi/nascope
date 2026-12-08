@@ -10,6 +10,7 @@ import org.koin.core.annotation.ComponentScan
 import org.koin.core.annotation.Configuration
 import org.koin.core.annotation.Module
 import org.koin.core.annotation.Single
+import kotlin.time.TimeSource
 
 @Module(includes = [NetworkModule::class, StorageModule::class])
 @Configuration
@@ -19,6 +20,10 @@ class DomainModule {
     /** The dispatcher use cases switch to for their work; tests pass a test dispatcher instead. */
     @Single
     internal fun ioDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+    /** Elapsed time for back-offs; tests pass a test time source instead. */
+    @Single
+    internal fun timeSource(): TimeSource = TimeSource.Monotonic
 
     /** Application-level scope for work that outlives any screen, such as shared polling loops. */
     @Single

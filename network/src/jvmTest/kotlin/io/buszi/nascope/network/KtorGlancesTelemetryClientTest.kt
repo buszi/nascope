@@ -145,6 +145,15 @@ class KtorGlancesTelemetryClientTest {
     }
 
     @Test
+    fun glances5HostHeaderRefusalIsAConnectionFailureNotAMissingPlugin() = runTest {
+        val result = responding(HttpStatusCode.BadRequest, "Invalid host header")
+            .client.fetchCpu(connection(GlancesApiVersion.V5))
+        assertEquals(TelemetryFailure.Connection(ConnectionFailure.HostNotAllowed), result.getError())
+        val lockedOut = responding(HttpStatusCode.TooManyRequests).client.fetchCpu(connection(GlancesApiVersion.V5))
+        assertEquals(TelemetryFailure.Connection(ConnectionFailure.TooManyRequests), lockedOut.getError())
+    }
+
+    @Test
     fun notFoundMapsToNotGlancesAsTheApiVersionDoesNotExist() = runTest {
         for ((version, _) in versions()) {
             val result = responding(HttpStatusCode.NotFound).client.fetchCpu(connection(version))

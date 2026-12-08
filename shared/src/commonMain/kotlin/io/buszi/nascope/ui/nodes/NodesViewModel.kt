@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.buszi.nascope.domain.connection.DeleteServerProfileUseCase
 import io.buszi.nascope.domain.connection.ObserveConnectionStatusUseCase
+import io.buszi.nascope.domain.connection.ObserveConnectionStatusUseCase.Status
 import io.buszi.nascope.domain.connection.ObserveServerProfilesUseCase
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase.Session
@@ -66,7 +67,8 @@ class NodesViewModel(
     private fun observeNodes() {
         combine(observeServerProfiles(), observeSession(), observeConnectionStatus()) { profiles, session, status ->
             val activeId = (session as? Session.Connected)?.profile?.id
-            val nodes = NodeUi.from(profiles, activeId, ConnectionStatusUi.from(status))
+            val failure = (status as? Status.Offline)?.failure
+            val nodes = NodeUi.from(profiles, activeId, ConnectionStatusUi.from(status), failure)
             nodes to (session == Session.Demo)
         }.onEach { (nodes, isDemo) ->
             mutableViewState.update { state ->

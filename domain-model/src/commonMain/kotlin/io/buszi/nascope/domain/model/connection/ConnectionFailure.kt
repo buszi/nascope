@@ -21,8 +21,21 @@ sealed interface ConnectionFailure {
     /** The host answers HTTP but not as a Glances API. */
     data object NotGlances : ConnectionFailure
 
+    /**
+     * Glances 5 refused the name the app reached it by (`400 Invalid host header`): it listens on its default
+     * loopback address behind a proxy, or `[outputs] webui_allowed_hosts` does not list the name. Every request
+     * gets this answer, so it is told apart from the rest.
+     */
+    data object HostNotAllowed : ConnectionFailure
+
     /** Missing or wrong credentials. */
     data object Unauthorized : ConnectionFailure
+
+    /**
+     * `429 Too many requests`: Glances 5 turns an address away for a while after too many failed logins from it
+     * (`[outputs] auth_fail_per_minute`, 10 a minute by default), whatever credentials come next.
+     */
+    data object TooManyRequests : ConnectionFailure
 
     /**
      * The profile uses a password, but none is stored for it (restored or moved to another device, cleared

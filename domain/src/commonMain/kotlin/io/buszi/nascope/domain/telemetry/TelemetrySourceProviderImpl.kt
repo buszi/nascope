@@ -2,6 +2,7 @@ package io.buszi.nascope.domain.telemetry
 
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase
 import io.buszi.nascope.domain.connection.ObserveSessionUseCase.Session
+import io.buszi.nascope.domain.connection.RefusedCredentials
 import io.buszi.nascope.network.GlancesTelemetryClient
 import io.buszi.nascope.storage.SecretStore
 import kotlinx.coroutines.CoroutineDispatcher
@@ -17,6 +18,7 @@ internal class TelemetrySourceProviderImpl(
     private val observeSession: ObserveSessionUseCase,
     private val client: GlancesTelemetryClient,
     private val secretStore: SecretStore,
+    private val refusedCredentials: RefusedCredentials,
     private val dispatcher: CoroutineDispatcher,
 ) : TelemetrySourceProvider {
 
@@ -24,7 +26,8 @@ internal class TelemetrySourceProviderImpl(
         .distinctUntilChanged()
         .map { session ->
             when (session) {
-                is Session.Connected -> LiveTelemetrySource(session.profile, client, secretStore, dispatcher)
+                is Session.Connected ->
+                    LiveTelemetrySource(session.profile, client, secretStore, dispatcher, refusedCredentials)
                 Session.Demo -> DemoTelemetrySource(Random.Default)
                 Session.NotConfigured -> null
             }

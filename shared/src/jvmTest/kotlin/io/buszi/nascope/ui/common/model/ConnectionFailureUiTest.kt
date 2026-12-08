@@ -18,6 +18,23 @@ class ConnectionFailureUiTest {
     }
 
     @Test
+    fun glances5RefusalsMapToMessagesThatNameTheSettingToChange() {
+        assertEquals(ConnectionFailureUi.HostNotAllowed, ConnectionFailureUi.from(ConnectionFailure.HostNotAllowed))
+        assertEquals(ConnectionFailureUi.TooManyRequests, ConnectionFailureUi.from(ConnectionFailure.TooManyRequests))
+        // Refused on Glances' default port: Glances 5 may still listen on 127.0.0.1 only.
+        assertEquals(
+            ConnectionFailureUi.ConnectionRefusedDefaultPort,
+            ConnectionFailureUi.from(ConnectionFailure.ConnectionRefused, port = 61208),
+        )
+        assertEquals(
+            ConnectionFailureUi.ConnectionRefused,
+            ConnectionFailureUi.from(ConnectionFailure.ConnectionRefused, port = 8443),
+        )
+        // Only refusals depend on the port.
+        assertEquals(ConnectionFailureUi.Timeout, ConnectionFailureUi.from(ConnectionFailure.Timeout, port = 61208))
+    }
+
+    @Test
     fun unexpectedFailureDropsTheTechnicalDetail() {
         assertEquals(ConnectionFailureUi.Unexpected, ConnectionFailureUi.from(ConnectionFailure.Unexpected("HTTP 500")))
     }

@@ -13,14 +13,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
+import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -28,21 +28,28 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.buszi.nascope.App
+import io.buszi.nascope.domain.connection.SaveServerProfileUseCase
+import io.buszi.nascope.domain.connection.SetActiveServerUseCase
 import io.buszi.nascope.domain.connection.SetDemoModeUseCase
 import io.buszi.nascope.domain.dashboard.SetDashboardLayoutUseCase
+import io.buszi.nascope.domain.model.connection.ServerAddress
+import io.buszi.nascope.domain.model.connection.ServerAuth
+import io.buszi.nascope.domain.model.connection.ServerProfile
+import io.buszi.nascope.domain.model.connection.ServerProfileId
+import io.buszi.nascope.domain.model.connection.ServerProtocol
 import io.buszi.nascope.snapshot.SnapshotScript.Command
-import org.koin.core.context.GlobalContext
 import java.io.File
 import javax.imageio.ImageIO
+import org.koin.core.context.GlobalContext
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -113,6 +120,18 @@ internal class SnapshotRunner(
         when (command) {
             is SnapshotScript.Demo -> GlobalContext.get().get<SetDemoModeUseCase>().invoke(command.enabled)
             is SnapshotScript.Layout -> GlobalContext.get().get<SetDashboardLayoutUseCase>().invoke(command.layout)
+            is SnapshotScript.Server -> {
+                val koin = GlobalContext.get()
+                val profile = ServerProfile(
+                    id = ServerProfileId(command.id),
+                    alias = command.id,
+                    address = ServerAddress(ServerProtocol.Http, command.host, command.port),
+                    apiVersion = command.apiVersion,
+                    auth = command.username?.let(ServerAuth::Basic) ?: ServerAuth.None,
+                )
+                koin.get<SaveServerProfileUseCase>().invoke(profile, command.password)
+                koin.get<SetActiveServerUseCase>().invoke(profile.id)
+            }
             is SnapshotScript.Start -> start(scene)
             is SnapshotScript.Size -> {
                 scene.size = DpSize(command.width.dp, command.height.dp)

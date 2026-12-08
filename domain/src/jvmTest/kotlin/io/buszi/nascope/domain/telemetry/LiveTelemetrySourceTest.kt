@@ -2,6 +2,7 @@ package io.buszi.nascope.domain.telemetry
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
+import io.buszi.nascope.domain.connection.RefusedCredentials
 import io.buszi.nascope.domain.model.connection.CertificateFingerprint
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.connection.GlancesApiVersion
@@ -28,6 +29,7 @@ import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.time.TestTimeSource
 
 class LiveTelemetrySourceTest {
 
@@ -70,6 +72,30 @@ class LiveTelemetrySourceTest {
         source.fetchLoad()
 
         assertEquals(fingerprint, captured.captured.trustedCertificate)
+    }
+
+    @Test
+    fun refusedCredentialsAreNotSentAgainButANewPasswordIs() = runTest {
+        val refused = RefusedCredentials(TestTimeSource())
+        val source = LiveTelemetrySource(
+            ServerProfile(id, "nas", address, GlancesApiVersion.V5, ServerAuth.Basic("glances")),
+            client, secretStore, coroutineRule.dispatcher, refused,
+        )
+        coEvery { secretStore.get(id) } returnsMany listOf("old", "old", "old", "new")
+        coEvery { client.fetchLoad(any()) } returns Err(TelemetryFailure.Connection(ConnectionFailure.Unauthorized))
+        coEvery { client.fetchCpu(any()) } returns Err(TelemetryFailure.Connection(ConnectionFailure.Unauthorized))
+
+        val unauthorized = Err(TelemetryFailure.Connection(ConnectionFailure.Unauthorized))
+        assertEquals(unauthorized, source.fetchLoad())
+        // Every other brick gets the refusal without a request (Glances 5 would lock the address out).
+        assertEquals(unauthorized, source.fetchCpu())
+        assertEquals(unauthorized, source.fetchLoad())
+        coVerify(exactly = 1) { client.fetchLoad(any()) }
+        coVerify(exactly = 0) { client.fetchCpu(any()) }
+
+        // A new password saved goes through at once.
+        source.fetchCpu()
+        coVerify(exactly = 1) { client.fetchCpu(any()) }
     }
 
     @Test

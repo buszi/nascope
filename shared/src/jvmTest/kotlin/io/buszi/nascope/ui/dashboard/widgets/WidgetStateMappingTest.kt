@@ -61,7 +61,10 @@ class WidgetStateMappingTest {
             assertIs<WidgetState.Offline>(TelemetryState.Failed(TelemetryFailure.Connection(failure)).toWidgetState {}).action
 
         assertEquals(OfflineActionUi.Reconnect, actionFor(ConnectionFailure.Timeout))
-        assertEquals(OfflineActionUi.Reconnect, actionFor(ConnectionFailure.Unauthorized))
+        assertEquals(OfflineActionUi.Reconnect, actionFor(ConnectionFailure.HostNotAllowed))
+        // A refused password (one set under Glances 4, after an upgrade to Glances 5) is fixed in the editor.
+        assertEquals(OfflineActionUi.EnterPassword, actionFor(ConnectionFailure.Unauthorized))
+        assertEquals(OfflineActionUi.EnterPassword, actionFor(ConnectionFailure.TooManyRequests))
         assertEquals(OfflineActionUi.Reconnect, actionFor(ConnectionFailure.TlsError))
         assertEquals(OfflineActionUi.EnterPassword, actionFor(ConnectionFailure.PasswordMissing))
         assertEquals(OfflineActionUi.ReviewCertificate, actionFor(ConnectionFailure.UntrustedCertificate(certificate)))

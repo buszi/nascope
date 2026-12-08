@@ -186,6 +186,7 @@ internal class KtorGlancesTelemetryClient(
             is GlancesHttpResult.Response -> when (result.status) {
                 HttpStatusCode.OK -> parse(result.body)
                 HttpStatusCode.Unauthorized -> Err(TelemetryFailure.Connection(ConnectionFailure.Unauthorized))
+                HttpStatusCode.TooManyRequests -> Err(TelemetryFailure.Connection(ConnectionFailure.TooManyRequests))
                 HttpStatusCode.BadRequest -> Err(TelemetryFailure.PluginUnavailable)
                 // Glances 5 answers a 404 that names the plugin when only that plugin (or its history of a field or
                 // item) is missing. Any other 404: the whole API is missing, a wrong host, port or API version.
