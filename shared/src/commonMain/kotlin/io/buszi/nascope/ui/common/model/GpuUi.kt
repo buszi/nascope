@@ -1,6 +1,7 @@
 package io.buszi.nascope.ui.common.model
 
 import androidx.compose.runtime.Immutable
+import io.buszi.nascope.domain.model.telemetry.ServerLevel
 import io.buszi.nascope.domain.telemetry.ObserveGpuUseCase
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 
@@ -20,14 +21,28 @@ data class GpuUi(
     val fanSpeedPercent: Float?,
     /** Utilization in percent, oldest first. */
     val utilizationHistory: List<Float> = emptyList(),
+    /** Glances 5's verdicts per figure; each `null` falls back on the CPU thresholds ([CpuCoreUi]). */
+    val utilizationLevel: ServerLevel? = null,
+    val memoryLevel: ServerLevel? = null,
+    val temperatureLevel: ServerLevel? = null,
 ) {
+    val temperatureStatus: StatusLevel
+        get() = temperatureLevel.statusOr {
+            temperatureC?.let(CpuCoreUi::temperatureStatus) ?: StatusLevel.Operational
+        }
+
     /** Worst of the utilization, memory and temperature statuses; nominal when nothing is reported. */
     val status: StatusLevel
         get() = maxOf(
-            utilizationPercent?.let(CpuCoreUi::usageStatus) ?: StatusLevel.Operational,
-            memoryPercent?.let(CpuCoreUi::usageStatus) ?: StatusLevel.Operational,
-            temperatureC?.let(CpuCoreUi::temperatureStatus) ?: StatusLevel.Operational,
+            utilizationLevel.statusOr { utilizationPercent?.let(CpuCoreUi::usageStatus) ?: StatusLevel.Operational },
+            memoryLevel.statusOr { memoryPercent?.let(CpuCoreUi::usageStatus) ?: StatusLevel.Operational },
+            temperatureStatus,
         )
+
+    /** Operational, but the server finds a figure close to its limit. */
+    val isNearLimit: Boolean
+        get() = status == StatusLevel.Operational &&
+            (utilizationLevel.isNearLimit || memoryLevel.isNearLimit || temperatureLevel.isNearLimit)
 
     companion object {
         fun from(data: ObserveGpuUseCase.Gpu) = GpuUi(
@@ -38,6 +53,9 @@ data class GpuUi(
             temperatureC = data.usage.temperatureC,
             fanSpeedPercent = data.usage.fanSpeedPercent,
             utilizationHistory = data.utilizationHistory,
+            utilizationLevel = data.usage.utilizationLevel,
+            memoryLevel = data.usage.memoryLevel,
+            temperatureLevel = data.usage.temperatureLevel,
         )
 
         fun from(data: ObserveGpuUseCase.Data): List<GpuUi> = data.gpus.map(::from)
@@ -47,3 +65,7 @@ data class GpuUi(
 /** Worst [GpuUi.status] across the GPUs, [StatusLevel.Operational] when there are none. */
 val List<GpuUi>.overallStatus: StatusLevel
     get() = maxOfOrNull { it.status } ?: StatusLevel.Operational
+
+/** Operational, but the server finds a GPU close to its limit. */
+val List<GpuUi>.isNearLimit: Boolean
+    get() = overallStatus == StatusLevel.Operational && any { it.isNearLimit }

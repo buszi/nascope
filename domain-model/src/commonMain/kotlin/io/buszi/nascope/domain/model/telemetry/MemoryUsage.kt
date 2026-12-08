@@ -7,4 +7,6 @@ data class MemoryUsage(
     val availableBytes: Long?,
     val cachedBytes: Long?,
     val buffersBytes: Long?,
+    /** Glances 5 only; of `percent`; see [ServerLevel]. */
+    val level: ServerLevel? = null,
 )

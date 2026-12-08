@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import io.buszi.nascope.ui.common.theme.AppTheme
@@ -51,6 +52,8 @@ private const val AnimationDurationMillis: Int = 300
  * @param borderColor Border color for the track container. Defaults to [AppColors.baseBorder].
  * @param barHeight Height of the indicator track. Defaults to [AppSpacing.spaceSm] (8dp).
  * @param shape Corner radius shape for track and indicator bar. Defaults to [AppShapes.sm] (2dp).
+ * @param color Indicator color in place of the threshold colors, for a value whose status is already known (e.g.
+ * from the server's own level); [Color.Unspecified] uses the thresholds.
  */
 @Composable
 fun LinearGauge(
@@ -67,9 +70,11 @@ fun LinearGauge(
     borderColor: Color = AppTheme.colors.baseBorder,
     barHeight: Dp = AppTheme.spacing.spaceSm,
     shape: Shape = AppTheme.shapes.sm,
+    color: Color = Color.Unspecified,
 ) {
     val clampedProgress = progress.coerceIn(0f, 1f)
     val targetColor = when {
+        color.isSpecified -> color
         clampedProgress >= criticalThreshold -> criticalColor
         clampedProgress >= warningThreshold -> warningColor
         else -> normalColor

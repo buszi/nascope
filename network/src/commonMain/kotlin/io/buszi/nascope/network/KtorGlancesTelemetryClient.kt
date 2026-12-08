@@ -2,18 +2,18 @@ package io.buszi.nascope.network
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
-import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.getOrElse
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.connection.GlancesApiVersion
 import io.buszi.nascope.domain.model.connection.ServerConnection
 import io.buszi.nascope.domain.model.telemetry.ContainerUsage
-import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.CpuCoreUsage
 import io.buszi.nascope.domain.model.telemetry.CpuInfo
 import io.buszi.nascope.domain.model.telemetry.CpuUsage
 import io.buszi.nascope.domain.model.telemetry.DiskIoRate
 import io.buszi.nascope.domain.model.telemetry.FileSystemUsage
+import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
 import io.buszi.nascope.domain.model.telemetry.MemoryUsage
@@ -36,8 +36,8 @@ import io.buszi.nascope.network.telemetry.parseLoad
 import io.buszi.nascope.network.telemetry.parseMemory
 import io.buszi.nascope.network.telemetry.parsePlugins
 import io.buszi.nascope.network.telemetry.parseProcessCount
-import io.buszi.nascope.network.telemetry.parseServerTime
 import io.buszi.nascope.network.telemetry.parseSensors
+import io.buszi.nascope.network.telemetry.parseServerTime
 import io.buszi.nascope.network.telemetry.parseSwap
 import io.buszi.nascope.network.telemetry.parseSystem
 import io.buszi.nascope.network.telemetry.parseUptime
@@ -53,10 +53,17 @@ import io.buszi.nascope.network.telemetry.v4.parseV4Processes
 import io.buszi.nascope.network.telemetry.v5.combineHistories
 import io.buszi.nascope.network.telemetry.v5.parseV5Alerts
 import io.buszi.nascope.network.telemetry.v5.parseV5Containers
+import io.buszi.nascope.network.telemetry.v5.parseV5Cpu
 import io.buszi.nascope.network.telemetry.v5.parseV5DiskIo
+import io.buszi.nascope.network.telemetry.v5.parseV5FileSystems
+import io.buszi.nascope.network.telemetry.v5.parseV5Gpus
 import io.buszi.nascope.network.telemetry.v5.parseV5History
+import io.buszi.nascope.network.telemetry.v5.parseV5Load
+import io.buszi.nascope.network.telemetry.v5.parseV5Memory
 import io.buszi.nascope.network.telemetry.v5.parseV5Network
 import io.buszi.nascope.network.telemetry.v5.parseV5Plugins
+import io.buszi.nascope.network.telemetry.v5.parseV5Sensors
+import io.buszi.nascope.network.telemetry.v5.parseV5Swap
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
@@ -82,10 +89,10 @@ internal class KtorGlancesTelemetryClient(
         get(server, "uptime", ::parseUptime)
 
     override suspend fun fetchLoad(server: ServerConnection): Result<LoadAverage, TelemetryFailure> =
-        get(server, "load", ::parseLoad)
+        get(server, "load", versioned(server, ::parseLoad, ::parseLoad, ::parseV5Load))
 
     override suspend fun fetchCpu(server: ServerConnection): Result<CpuUsage, TelemetryFailure> =
-        get(server, "cpu", ::parseCpu)
+        get(server, "cpu", versioned(server, ::parseCpu, ::parseCpu, ::parseV5Cpu))
 
     override suspend fun fetchCpuCores(server: ServerConnection): Result<List<CpuCoreUsage>, TelemetryFailure> =
         get(server, "percpu", ::parseCpuCores)
@@ -94,13 +101,13 @@ internal class KtorGlancesTelemetryClient(
         get(server, "quicklook", ::parseCpuInfo)
 
     override suspend fun fetchMemory(server: ServerConnection): Result<MemoryUsage, TelemetryFailure> =
-        get(server, "mem", ::parseMemory)
+        get(server, "mem", versioned(server, ::parseMemory, ::parseMemory, ::parseV5Memory))
 
     override suspend fun fetchSwap(server: ServerConnection): Result<SwapUsage, TelemetryFailure> =
-        get(server, "memswap", ::parseSwap)
+        get(server, "memswap", versioned(server, ::parseSwap, ::parseSwap, ::parseV5Swap))
 
     override suspend fun fetchFileSystems(server: ServerConnection): Result<List<FileSystemUsage>, TelemetryFailure> =
-        get(server, "fs", ::parseFileSystems)
+        get(server, "fs", versioned(server, ::parseFileSystems, ::parseFileSystems, ::parseV5FileSystems))
 
     override suspend fun fetchDiskIo(server: ServerConnection): Result<List<DiskIoRate>, TelemetryFailure> =
         get(server, "diskio", versioned(server, ::parseV3DiskIo, ::parseV4DiskIo, ::parseV5DiskIo))
@@ -111,13 +118,13 @@ internal class KtorGlancesTelemetryClient(
         get(server, "network", versioned(server, ::parseV3Network, ::parseV4Network, ::parseV5Network))
 
     override suspend fun fetchSensors(server: ServerConnection): Result<List<SensorReading>, TelemetryFailure> =
-        get(server, "sensors", ::parseSensors)
+        get(server, "sensors", versioned(server, ::parseSensors, ::parseSensors, ::parseV5Sensors))
 
     override suspend fun fetchContainers(server: ServerConnection): Result<List<ContainerUsage>, TelemetryFailure> =
         get(server, "containers", versioned(server, ::parseV3Containers, ::parseV4Containers, ::parseV5Containers))
 
     override suspend fun fetchGpus(server: ServerConnection): Result<List<GpuUsage>, TelemetryFailure> =
-        get(server, "gpu", ::parseGpus)
+        get(server, "gpu", versioned(server, ::parseGpus, ::parseGpus, ::parseV5Gpus))
 
     override suspend fun fetchAlerts(server: ServerConnection): Result<List<GlancesAlert>, TelemetryFailure> =
         get(server, "alert", versioned(server, ::parseAlerts, ::parseAlerts, ::parseV5Alerts))

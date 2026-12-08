@@ -53,10 +53,10 @@ import io.buszi.nascope.ui.common.testing.TestTags
 import io.buszi.nascope.ui.common.theme.AppTheme
 import io.buszi.nascope.ui.dashboard.framework.DashboardBrickId
 import io.buszi.nascope.ui.dashboard.widgets.sensors.SensorsDetailsViewModel.ViewState
-import io.buszi.nascope.ui.details.components.DetailsStatePlaceholder
 import io.buszi.nascope.ui.details.components.DetailsScaffold
 import io.buszi.nascope.ui.details.components.DetailsSection
 import io.buszi.nascope.ui.details.components.DetailsStat
+import io.buszi.nascope.ui.details.components.DetailsStatePlaceholder
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -109,6 +109,7 @@ fun SensorsDetailsScreen(
                     },
                     status = viewState.sensors.overallStatus,
                     pulsing = viewState.sensors.overallStatus == StatusLevel.Critical,
+                    nearLimit = viewState.sensors.isNearLimit,
                 )
             }
         } else {

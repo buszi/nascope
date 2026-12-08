@@ -59,3 +59,8 @@ val StatusLevel.badgeBorderColor: Color
         StatusLevel.Degraded -> AppTheme.colors.warningBadgeBorder
         StatusLevel.Critical -> AppTheme.colors.criticalBadgeBorder
     }
+
+/** [normal] while operational, the status [color] once raised: for bars and lines that have their own hue. */
+@Composable
+@ReadOnlyComposable
+fun StatusLevel.colorOr(normal: Color): Color = if (this == StatusLevel.Operational) normal else color

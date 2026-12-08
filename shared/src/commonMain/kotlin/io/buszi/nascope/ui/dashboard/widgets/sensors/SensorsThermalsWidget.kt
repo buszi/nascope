@@ -24,10 +24,10 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.buszi.nascope.resources.Res
+import io.buszi.nascope.resources.details_sensors_fan_stalled
 import io.buszi.nascope.resources.widget_sensors_cooling_active
 import io.buszi.nascope.resources.widget_sensors_cooling_active_compact
 import io.buszi.nascope.resources.widget_sensors_cooling_label
-import io.buszi.nascope.resources.details_sensors_fan_stalled
 import io.buszi.nascope.resources.widget_sensors_no_sensors
 import io.buszi.nascope.resources.widget_sensors_rpm_format
 import io.buszi.nascope.resources.widget_sensors_status_critical
@@ -44,6 +44,7 @@ import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.components.badges.TagChip
 import io.buszi.nascope.ui.common.components.badges.color
 import io.buszi.nascope.ui.common.components.badges.haloColor
+import io.buszi.nascope.ui.common.components.badges.nearLimitRingColor
 import io.buszi.nascope.ui.common.components.gauges.LinearGauge
 import io.buszi.nascope.ui.common.components.metrics.MetricSize
 import io.buszi.nascope.ui.common.components.metrics.MetricValue
@@ -120,6 +121,7 @@ fun SensorsThermalsWidget(
                         text = statusLabel,
                         status = viewState.sensors.overallStatus,
                         pulsing = viewState.sensors.overallStatus == StatusLevel.Critical,
+                        nearLimit = viewState.sensors.isNearLimit,
                     )
                 }
             } else null,
@@ -335,6 +337,7 @@ private fun DriveTempCard(
                 StatusDot(
                     color = tempStatus.color,
                     haloColor = if (tempStatus != StatusLevel.Operational) tempStatus.haloColor else Color.Transparent,
+                    ringColor = nearLimitRingColor(drive.isNearLimit),
                 )
             }
 

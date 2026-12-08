@@ -21,6 +21,7 @@ import io.buszi.nascope.ui.common.theme.AppTheme
  * @param text Custom label, e.g. `"ONLINE"`, `"SYNC: LATENCY"`.
  * @param showDot Whether to render the leading status dot.
  * @param pulsing Pulse animation hook forwarded to the [StatusDot] (ignored when [showDot] is `false`).
+ * @param nearLimit Still [status], but close to its next level: the dot gets an amber ring (needs [showDot]).
  */
 @Composable
 fun StatusChip(
@@ -29,6 +30,7 @@ fun StatusChip(
     modifier: Modifier = Modifier,
     showDot: Boolean = true,
     pulsing: Boolean = false,
+    nearLimit: Boolean = false,
 ) {
     val accentColor by animateColorAsState(status.color, label = "StatusChipAccent")
     val haloColor by animateColorAsState(status.haloColor, label = "StatusChipHalo")
@@ -45,6 +47,7 @@ fun StatusChip(
                 color = accentColor,
                 haloColor = haloColor,
                 pulsing = pulsing,
+                ringColor = nearLimitRingColor(nearLimit),
             )
         }
         Text(
@@ -66,6 +69,7 @@ private fun StatusChipPreview() {
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceSm)) {
                 StatusChip(text = "OPERATIONAL", status = StatusLevel.Operational)
+                StatusChip(text = "NOMINAL", status = StatusLevel.Operational, nearLimit = true)
                 StatusChip(text = "DEGRADED", status = StatusLevel.Degraded)
                 StatusChip(text = "CRITICAL", status = StatusLevel.Critical, pulsing = true)
             }

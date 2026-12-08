@@ -11,12 +11,13 @@ import io.buszi.nascope.ui.common.model.DiskIoUi
 import io.buszi.nascope.ui.common.model.StorageMountUi
 import io.buszi.nascope.ui.common.model.StorageUi
 import io.buszi.nascope.ui.common.model.distinctDevices
+import io.buszi.nascope.ui.common.model.isNearLimit
 import io.buszi.nascope.ui.common.model.overallStatus
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
-import io.buszi.nascope.ui.dashboard.widgets.toWidgetState
 import io.buszi.nascope.ui.dashboard.widgets.storage.StoragePoolsViewModel.ViewAction.OnNextPage
 import io.buszi.nascope.ui.dashboard.widgets.storage.StoragePoolsViewModel.ViewAction.OnPrevPage
 import io.buszi.nascope.ui.dashboard.widgets.storage.StoragePoolsViewModel.ViewAction.OnRetry
+import io.buszi.nascope.ui.dashboard.widgets.toWidgetState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,6 +108,9 @@ class StoragePoolsViewModel(
 
         val overallStatus: StatusLevel
             get() = mounts.overallStatus
+
+        val isNearLimit: Boolean
+            get() = mounts.isNearLimit
 
         val totalCapacityBytes: Long
             get() = mounts.distinctDevices.sumOf { it.totalBytes }

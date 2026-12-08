@@ -11,6 +11,7 @@ import io.buszi.nascope.domain.model.connection.ServerProtocol
 import io.buszi.nascope.domain.model.telemetry.AlertState
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.MetricHistory
+import io.buszi.nascope.domain.model.telemetry.ServerLevel
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.network.telemetry.Fixtures
 import io.buszi.nascope.network.telemetry.assertInvalid
@@ -22,11 +23,11 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.test.runTest
 import java.net.ConnectException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -422,6 +423,43 @@ class KtorGlancesTelemetryClientTest {
         assertFailsWith<CancellationException> {
             Harness { throw CancellationException("cancelled") }.client.fetchCpu(connection(GlancesApiVersion.V4))
         }
+    }
+
+    @Test
+    fun glances5LevelsAreReadFromTheNasPayloadsAndNeverOnOlderVersions() = runTest {
+        val harness = Harness { request ->
+            val plugin = request.url.encodedPath.substringAfterLast('/')
+            respond(Fixtures.read("v5-nas", plugin), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val v5 = connection(GlancesApiVersion.V5)
+        assertEquals(ServerLevel.Ok, harness.client.fetchCpu(v5).getOrElse { fail("$it") }.totalLevel)
+        assertEquals(ServerLevel.Careful, harness.client.fetchMemory(v5).getOrElse { fail("$it") }.level)
+        assertEquals(ServerLevel.Ok, harness.client.fetchSwap(v5).getOrElse { fail("$it") }.level)
+        val load = harness.client.fetchLoad(v5).getOrElse { fail("$it") }
+        assertEquals(ServerLevel.Ok to ServerLevel.Ok, load.min5Level to load.min15Level)
+        assertEquals(
+            listOf(ServerLevel.Careful),
+            harness.client.fetchFileSystems(v5).getOrElse { fail("$it") }.map { it.level }.distinct(),
+        )
+        assertEquals(
+            ServerLevel.Ok,
+            harness.client.fetchNetworkInterfaces(v5).getOrElse { fail("$it") }.single { it.name == "eth0" }.level,
+        )
+        val sensors = harness.client.fetchSensors(v5).getOrElse { fail("$it") }.associate { it.label to it.level }
+        assertEquals(ServerLevel.Careful, sensors["Core (mean)"])
+        assertEquals(ServerLevel.Ok, sensors["Composite"])
+        val gpu = harness.client.fetchGpus(v5).getOrElse { fail("$it") }.single()
+        assertEquals(
+            listOf(ServerLevel.Ok, ServerLevel.Ok, null),
+            listOf(gpu.utilizationLevel, gpu.memoryLevel, gpu.temperatureLevel),
+        )
+
+        // The same payloads asked as Glances 4: the shared parsers ignore `_levels`.
+        val v4 = connection(GlancesApiVersion.V4)
+        assertNull(harness.client.fetchMemory(v4).getOrElse { fail("$it") }.level)
+        assertNull(harness.client.fetchCpu(v4).getOrElse { fail("$it") }.totalLevel)
+        assertTrue(harness.client.fetchFileSystems(v4).getOrElse { fail("$it") }.all { it.level == null })
+        assertTrue(harness.client.fetchSensors(v4).getOrElse { fail("$it") }.all { it.level == null })
     }
 
     @Test

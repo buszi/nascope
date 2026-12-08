@@ -33,6 +33,10 @@ data class SensorsUi(
     val overallStatus: StatusLevel
         get() = temperatures.maxOfOrNull { it.status } ?: StatusLevel.Operational
 
+    /** Operational, but the server finds a temperature close to its limit. */
+    val isNearLimit: Boolean
+        get() = overallStatus == StatusLevel.Operational && temperatures.any { it.isNearLimit }
+
     val isEmpty: Boolean
         get() = temperatures.isEmpty() && fans.isEmpty()
 

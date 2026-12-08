@@ -44,7 +44,10 @@ import io.buszi.nascope.ui.common.components.badges.StatusChip
 import io.buszi.nascope.ui.common.components.badges.StatusDot
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.components.badges.TagChip
+import io.buszi.nascope.ui.common.components.badges.color
 import io.buszi.nascope.ui.common.components.gauges.LinearGauge
+import io.buszi.nascope.ui.common.model.LoadAverageUi
+import io.buszi.nascope.ui.common.model.LoadPeriodUi
 import io.buszi.nascope.ui.common.theme.AppTheme
 import io.buszi.nascope.ui.dashboard.widgets.DashboardWidget
 import io.buszi.nascope.ui.dashboard.widgets.system.SystemOverviewViewModel.ViewAction
@@ -74,12 +77,7 @@ fun SystemOverviewWidget(
     onViewAction: (ViewAction) -> Unit = {},
 ) {
     val overview = viewState.overview
-    val normalized1m = overview.load?.let { if (it.cpuCores > 0) it.load1m / it.cpuCores else 0f } ?: 0f
-    val overallStatus = when {
-        normalized1m >= 1.0f -> StatusLevel.Critical
-        normalized1m >= 0.75f -> StatusLevel.Degraded
-        else -> StatusLevel.Operational
-    }
+    val overallStatus = overview.load?.overallStatus ?: StatusLevel.Operational
     val statusLabel = when (overallStatus) {
         StatusLevel.Critical -> stringResource(Res.string.widget_system_overview_status_critical)
         StatusLevel.Degraded -> stringResource(Res.string.widget_system_overview_status_elevated)
@@ -96,6 +94,7 @@ fun SystemOverviewWidget(
                 StatusChip(
                     text = statusLabel,
                     status = overallStatus,
+                    nearLimit = overview.load?.isNearLimit == true,
                 )
             }
         } else null,
@@ -184,12 +183,7 @@ private fun WideOverviewContent(
                     .height(AppTheme.dimensions.hairlineBorder)
                     .background(AppTheme.colors.subtleDivider),
             )
-            LoadAveragesWide(
-                load1m = load.load1m,
-                load5m = load.load5m,
-                load15m = load.load15m,
-                cpuCores = load.cpuCores,
-            )
+            LoadAveragesWide(load = load)
         }
     }
 }
@@ -278,18 +272,15 @@ private fun CompactOverviewContent(
             ) {
                 CompactLoadRow(
                     label = stringResource(Res.string.widget_system_overview_load_1m_compact),
-                    value = load.load1m,
-                    cpuCores = load.cpuCores,
+                    period = load.period1m,
                 )
                 CompactLoadRow(
                     label = stringResource(Res.string.widget_system_overview_load_5m_compact),
-                    value = load.load5m,
-                    cpuCores = load.cpuCores,
+                    period = load.period5m,
                 )
                 CompactLoadRow(
                     label = stringResource(Res.string.widget_system_overview_load_15m_compact),
-                    value = load.load15m,
-                    cpuCores = load.cpuCores,
+                    period = load.period15m,
                 )
             }
         }
@@ -298,10 +289,7 @@ private fun CompactOverviewContent(
 
 @Composable
 private fun LoadAveragesWide(
-    load1m: Float,
-    load5m: Float,
-    load15m: Float,
-    cpuCores: Int,
+    load: LoadAverageUi,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -319,7 +307,7 @@ private fun LoadAveragesWide(
                 color = AppTheme.colors.textMuted,
             )
             Text(
-                text = stringResource(Res.string.widget_system_overview_load_normalized, cpuCores),
+                text = stringResource(Res.string.widget_system_overview_load_normalized, load.cpuCores),
                 style = AppTheme.typography.labelCode,
                 color = AppTheme.colors.textSecondary,
             )
@@ -331,20 +319,17 @@ private fun LoadAveragesWide(
         ) {
             LoadCell(
                 label = stringResource(Res.string.widget_system_overview_load_1m),
-                value = load1m,
-                cpuCores = cpuCores,
+                period = load.period1m,
                 modifier = Modifier.weight(1f),
             )
             LoadCell(
                 label = stringResource(Res.string.widget_system_overview_load_5m),
-                value = load5m,
-                cpuCores = cpuCores,
+                period = load.period5m,
                 modifier = Modifier.weight(1f),
             )
             LoadCell(
                 label = stringResource(Res.string.widget_system_overview_load_15m),
-                value = load15m,
-                cpuCores = cpuCores,
+                period = load.period15m,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -354,17 +339,12 @@ private fun LoadAveragesWide(
 @Composable
 private fun LoadCell(
     label: String,
-    value: Float,
-    cpuCores: Int,
+    period: LoadPeriodUi,
     modifier: Modifier = Modifier,
 ) {
-    val ratio = if (cpuCores > 0) (value / cpuCores).coerceIn(0f, 1f) else 0f
+    val ratio = period.ratio
     val percentage = (ratio * 100).toInt()
-    val status = when {
-        ratio >= 0.90f -> StatusLevel.Critical
-        ratio >= 0.75f -> StatusLevel.Degraded
-        else -> StatusLevel.Operational
-    }
+    val status = period.status
 
     Column(
         modifier = modifier
@@ -390,6 +370,7 @@ private fun LoadCell(
             StatusDot(
                 status = status,
                 pulsing = status == StatusLevel.Critical,
+                nearLimit = period.isNearLimit,
             )
         }
 
@@ -399,7 +380,7 @@ private fun LoadCell(
             verticalAlignment = Alignment.Bottom,
         ) {
             Text(
-                text = formatLoad(value),
+                text = formatLoad(period.load),
                 style = AppTheme.typography.metricMd,
                 color = AppTheme.colors.textPrimary,
             )
@@ -417,9 +398,7 @@ private fun LoadCell(
         LinearGauge(
             progress = ratio,
             barHeight = AppTheme.spacing.space2xs,
-            normalColor = AppTheme.colors.operational,
-            warningColor = AppTheme.colors.degraded,
-            criticalColor = AppTheme.colors.critical,
+            color = status.color,
         )
     }
 }
@@ -427,17 +406,12 @@ private fun LoadCell(
 @Composable
 private fun CompactLoadRow(
     label: String,
-    value: Float,
-    cpuCores: Int,
+    period: LoadPeriodUi,
     modifier: Modifier = Modifier,
 ) {
-    val ratio = if (cpuCores > 0) (value / cpuCores).coerceIn(0f, 1f) else 0f
+    val ratio = period.ratio
     val percentage = (ratio * 100).toInt()
-    val status = when {
-        ratio >= 0.90f -> StatusLevel.Critical
-        ratio >= 0.75f -> StatusLevel.Degraded
-        else -> StatusLevel.Operational
-    }
+    val status = period.status
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -451,7 +425,7 @@ private fun CompactLoadRow(
             modifier = Modifier.width(32.dp),
         )
         Text(
-            text = formatLoad(value),
+            text = formatLoad(period.load),
             style = AppTheme.typography.codeBase,
             color = AppTheme.colors.textPrimary,
             modifier = Modifier.width(42.dp),
@@ -460,9 +434,7 @@ private fun CompactLoadRow(
             progress = ratio,
             barHeight = AppTheme.spacing.space2xs,
             modifier = Modifier.weight(1f),
-            normalColor = AppTheme.colors.operational,
-            warningColor = AppTheme.colors.degraded,
-            criticalColor = AppTheme.colors.critical,
+            color = status.color,
         )
         Text(
             text = stringResource(Res.string.percentage_format, percentage),

@@ -81,7 +81,8 @@ internal fun parseV5DiskIo(body: String): Result<List<DiskIoRate>, TelemetryFail
         )
     }
 
-internal fun parseV5Network(body: String): Result<List<NetworkInterfaceUsage>, TelemetryFailure> =
+/** Without the levels; see `parseV5Network`. */
+internal fun parseV5NetworkItems(body: String): Result<List<NetworkInterfaceUsage>, TelemetryFailure> =
     parseList(body, V5NetworkDto.serializer()) { d ->
         NetworkInterfaceUsage(
             name = d.name ?: return@parseList null,

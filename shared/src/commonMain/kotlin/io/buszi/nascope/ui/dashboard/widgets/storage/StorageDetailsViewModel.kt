@@ -18,6 +18,7 @@ import io.buszi.nascope.ui.common.model.ServerHistoryUi
 import io.buszi.nascope.ui.common.model.StorageMountUi
 import io.buszi.nascope.ui.common.model.StorageUi
 import io.buszi.nascope.ui.common.model.distinctDevices
+import io.buszi.nascope.ui.common.model.isNearLimit
 import io.buszi.nascope.ui.common.model.overallStatus
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.ViewAction.OnDisksPage
@@ -146,6 +147,9 @@ class StorageDetailsViewModel(
 
         val overallStatus: StatusLevel
             get() = mounts.overallStatus
+
+        val isNearLimit: Boolean
+            get() = mounts.isNearLimit
     }
 
     sealed interface ViewAction {

@@ -9,4 +9,6 @@ data class FileSystemUsage(
     val freeBytes: Long,
     /** Glances 4 only. */
     val options: String?,
+    /** Glances 5 only; of `percent`; see [ServerLevel]. */
+    val level: ServerLevel? = null,
 )

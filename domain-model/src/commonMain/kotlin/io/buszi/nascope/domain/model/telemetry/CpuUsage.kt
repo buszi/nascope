@@ -7,4 +7,6 @@ data class CpuUsage(
     val ioWaitPercent: Float?,
     val idlePercent: Float?,
     val logicalCores: Int?,
+    /** Glances 5 only; of `total`; see [ServerLevel]. */
+    val totalLevel: ServerLevel? = null,
 )

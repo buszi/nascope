@@ -60,6 +60,7 @@ import io.buszi.nascope.ui.common.components.badges.StatusChip
 import io.buszi.nascope.ui.common.components.badges.StatusDot
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.components.badges.TagChip
+import io.buszi.nascope.ui.common.components.badges.color
 import io.buszi.nascope.ui.common.components.gauges.LinearGauge
 import io.buszi.nascope.ui.common.components.metrics.MetricSize
 import io.buszi.nascope.ui.common.components.metrics.MetricValue
@@ -73,8 +74,6 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
 private const val AnimationDurationMillis: Int = 300
-private const val SwapWarningThreshold: Float = 0.50f
-private const val SwapCriticalThreshold: Float = 0.80f
 
 @Composable
 fun MemorySwapWidget(
@@ -96,9 +95,7 @@ fun MemorySwapWidget(
     modifier: Modifier = Modifier,
     onViewAction: (ViewAction) -> Unit = {},
 ) {
-    val usedMemRatio = if (viewState.memory.totalBytes > 0L) {
-        (viewState.memory.usedBytes.toFloat() / viewState.memory.totalBytes).coerceIn(0f, 1f)
-    } else 0f
+    val usedMemRatio = viewState.memory.usedRatio
 
     val cachedMemRatio = if (viewState.memory.totalBytes > 0L) {
         ((viewState.memory.cachedBytes ?: 0L).toFloat() / viewState.memory.totalBytes).coerceIn(0f, 1f)
@@ -112,15 +109,8 @@ fun MemorySwapWidget(
         (viewState.memory.freeBytes.toFloat() / viewState.memory.totalBytes).coerceIn(0f, 1f)
     } else 0f
 
-    val swapRatio = if (viewState.memory.totalSwapBytes > 0L) {
-        (viewState.memory.usedSwapBytes.toFloat() / viewState.memory.totalSwapBytes).coerceIn(0f, 1f)
-    } else 0f
-
-    val overallStatus = when {
-        usedMemRatio >= 0.90f || swapRatio >= SwapCriticalThreshold -> StatusLevel.Critical
-        usedMemRatio >= 0.75f || swapRatio >= SwapWarningThreshold -> StatusLevel.Degraded
-        else -> StatusLevel.Operational
-    }
+    val swapRatio = viewState.memory.swapRatio
+    val overallStatus = viewState.memory.overallStatus
 
     val statusLabel = when (overallStatus) {
         StatusLevel.Critical -> stringResource(Res.string.widget_memory_swap_status_critical)
@@ -149,11 +139,13 @@ fun MemorySwapWidget(
                         StatusChip(
                             text = statusLabel,
                             status = overallStatus,
+                            nearLimit = viewState.memory.isNearLimit,
                         )
                     } else {
                         StatusDot(
                             status = overallStatus,
                             pulsing = overallStatus == StatusLevel.Critical,
+                            nearLimit = viewState.memory.isNearLimit,
                         )
                     }
                 }
@@ -382,6 +374,7 @@ private fun WideMemorySwapContent(
             usedSwapBytes = viewState.memory.usedSwapBytes,
             totalSwapBytes = viewState.memory.totalSwapBytes,
             swapRatio = swapRatio,
+            swapStatus = viewState.memory.swapStatus,
         )
     }
 }
@@ -504,6 +497,7 @@ private fun CompactMemorySwapContent(
             usedSwapBytes = viewState.memory.usedSwapBytes,
             totalSwapBytes = viewState.memory.totalSwapBytes,
             swapRatio = swapRatio,
+            swapStatus = viewState.memory.swapStatus,
         )
     }
 }
@@ -711,6 +705,7 @@ private fun SwapSectionWide(
     usedSwapBytes: Long,
     totalSwapBytes: Long,
     swapRatio: Float,
+    swapStatus: StatusLevel,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -735,10 +730,10 @@ private fun SwapSectionWide(
                         formatGb(totalSwapBytes),
                     ),
                     style = AppTheme.typography.labelCode,
-                    color = when {
-                        swapRatio >= SwapCriticalThreshold -> AppTheme.colors.critical
-                        swapRatio >= SwapWarningThreshold -> AppTheme.colors.degraded
-                        else -> AppTheme.colors.textSecondary
+                    color = when (swapStatus) {
+                        StatusLevel.Critical -> AppTheme.colors.critical
+                        StatusLevel.Degraded -> AppTheme.colors.degraded
+                        StatusLevel.Operational -> AppTheme.colors.textSecondary
                     },
                 )
             } else {
@@ -753,11 +748,7 @@ private fun SwapSectionWide(
         LinearGauge(
             progress = swapRatio,
             barHeight = AppTheme.spacing.spaceSm,
-            warningThreshold = SwapWarningThreshold,
-            criticalThreshold = SwapCriticalThreshold,
-            normalColor = AppTheme.colors.operational,
-            warningColor = AppTheme.colors.degraded,
-            criticalColor = AppTheme.colors.critical,
+            color = swapStatus.color,
         )
     }
 }
@@ -767,6 +758,7 @@ private fun SwapSectionCompact(
     usedSwapBytes: Long,
     totalSwapBytes: Long,
     swapRatio: Float,
+    swapStatus: StatusLevel,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -791,10 +783,10 @@ private fun SwapSectionCompact(
                         formatGb(totalSwapBytes),
                     ),
                     style = AppTheme.typography.labelCode,
-                    color = when {
-                        swapRatio >= SwapCriticalThreshold -> AppTheme.colors.critical
-                        swapRatio >= SwapWarningThreshold -> AppTheme.colors.degraded
-                        else -> AppTheme.colors.textSecondary
+                    color = when (swapStatus) {
+                        StatusLevel.Critical -> AppTheme.colors.critical
+                        StatusLevel.Degraded -> AppTheme.colors.degraded
+                        StatusLevel.Operational -> AppTheme.colors.textSecondary
                     },
                 )
             } else {
@@ -809,11 +801,7 @@ private fun SwapSectionCompact(
         LinearGauge(
             progress = swapRatio,
             barHeight = AppTheme.spacing.spaceXs,
-            warningThreshold = SwapWarningThreshold,
-            criticalThreshold = SwapCriticalThreshold,
-            normalColor = AppTheme.colors.operational,
-            warningColor = AppTheme.colors.degraded,
-            criticalColor = AppTheme.colors.critical,
+            color = swapStatus.color,
         )
     }
 }

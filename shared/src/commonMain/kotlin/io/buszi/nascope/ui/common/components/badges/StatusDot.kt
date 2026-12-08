@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import io.buszi.nascope.ui.common.theme.AppTheme
@@ -25,6 +28,7 @@ private const val HaloScale = 5f / 3f // 6dp dot -> 10dp halo
 private const val PulseMaxScale = 2.5f // 6dp dot -> 15dp ripple
 private const val PulseMaxAlpha = 0.45f
 private const val PulseDurationMillis = 1400
+private const val RingStrokeRatio = 1f / 3f // 6dp dot -> 1dp ring
 
 /**
  * Status indicator dot (6dp by default) with a static luminous halo.
@@ -34,6 +38,7 @@ private const val PulseDurationMillis = 1400
  *
  * @param pulsing Pulse animation hook. When `true`, an expanding, fading ripple is emitted
  * from the dot on an infinite loop (e.g. live/critical states).
+ * @param ringColor A thin ring around the dot, at the halo's edge; [Color.Unspecified] draws none.
  */
 @Composable
 fun StatusDot(
@@ -42,6 +47,7 @@ fun StatusDot(
     haloColor: Color = color.copy(alpha = 0.12f),
     pulsing: Boolean = false,
     size: Dp = AppTheme.dimensions.statusDotSize,
+    ringColor: Color = Color.Unspecified,
 ) {
     val pulseProgress: State<Float>? = if (pulsing) {
         rememberInfiniteTransition(label = "StatusDotPulse").animateFloat(
@@ -63,6 +69,10 @@ fun StatusDot(
             .drawBehind {
                 val radius = this.size.minDimension / 2f
                 drawCircle(color = haloColor, radius = radius * HaloScale)
+                if (ringColor.isSpecified) {
+                    val stroke = radius * 2f * RingStrokeRatio
+                    drawCircle(color = ringColor, radius = radius * HaloScale - stroke / 2f, style = Stroke(stroke))
+                }
                 // State is read in the draw phase only, so pulsing never triggers recomposition.
                 pulseProgress?.value?.let { progress ->
                     drawCircle(
@@ -77,6 +87,8 @@ fun StatusDot(
 
 /**
  * Status indicator dot colored by a semantic [StatusLevel].
+ *
+ * @param nearLimit Still [status], but close to its next level (Glances' `careful`): an amber ring around the dot.
  */
 @Composable
 fun StatusDot(
@@ -84,6 +96,7 @@ fun StatusDot(
     modifier: Modifier = Modifier,
     pulsing: Boolean = false,
     size: Dp = AppTheme.dimensions.statusDotSize,
+    nearLimit: Boolean = false,
 ) {
     StatusDot(
         color = status.color,
@@ -91,8 +104,15 @@ fun StatusDot(
         pulsing = pulsing,
         size = size,
         modifier = modifier,
+        ringColor = nearLimitRingColor(nearLimit),
     )
 }
+
+/** The ring of a dot that is close to its next level, [Color.Unspecified] otherwise. */
+@Composable
+@ReadOnlyComposable
+internal fun nearLimitRingColor(nearLimit: Boolean): Color =
+    if (nearLimit) AppTheme.colors.degraded else Color.Unspecified
 
 @Preview
 @Composable
@@ -104,6 +124,7 @@ private fun StatusDotPreview() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StatusDot(status = StatusLevel.Operational)
+            StatusDot(status = StatusLevel.Operational, nearLimit = true)
             StatusDot(status = StatusLevel.Degraded)
             StatusDot(status = StatusLevel.Critical, pulsing = true)
             StatusDot(color = AppTheme.colors.telemetryB, pulsing = true)

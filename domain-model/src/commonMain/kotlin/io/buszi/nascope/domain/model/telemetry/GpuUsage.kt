@@ -12,4 +12,8 @@ data class GpuUsage(
     val temperatureC: Float?,
     /** Fan speed in percent; `null` when not reported. */
     val fanSpeedPercent: Float?,
+    /** Glances 5 only, of `proc`, `mem` and `temperature`; see [ServerLevel]. */
+    val utilizationLevel: ServerLevel? = null,
+    val memoryLevel: ServerLevel? = null,
+    val temperatureLevel: ServerLevel? = null,
 )

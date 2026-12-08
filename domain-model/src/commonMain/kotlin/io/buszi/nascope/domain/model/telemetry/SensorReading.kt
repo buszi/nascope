@@ -8,4 +8,6 @@ data class SensorReading(
     val unit: String?,
     val warning: Float?,
     val critical: Float?,
+    /** Glances 5 only; of `value`; see [ServerLevel]. */
+    val level: ServerLevel? = null,
 )

@@ -51,6 +51,7 @@ import io.buszi.nascope.ui.common.components.badges.StatusChip
 import io.buszi.nascope.ui.common.components.badges.StatusDot
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.components.badges.TagChip
+import io.buszi.nascope.ui.common.components.badges.colorOr
 import io.buszi.nascope.ui.common.components.gauges.LinearGauge
 import io.buszi.nascope.ui.common.components.metrics.MetricSize
 import io.buszi.nascope.ui.common.components.metrics.MetricValue
@@ -111,11 +112,13 @@ fun StoragePoolsWidget(
                         StatusChip(
                             text = statusLabel,
                             status = viewState.overallStatus,
+                            nearLimit = viewState.isNearLimit,
                         )
                     } else {
                         StatusDot(
                             status = viewState.overallStatus,
                             pulsing = viewState.overallStatus == StatusLevel.Critical,
+                            nearLimit = viewState.isNearLimit,
                         )
                     }
                 }
@@ -488,6 +491,7 @@ private fun MountPointCard(
                 StatusDot(
                     status = mountStatus,
                     pulsing = mountStatus == StatusLevel.Critical,
+                    nearLimit = mount.isNearLimit,
                 )
             }
         }
@@ -523,11 +527,7 @@ private fun MountPointCard(
         LinearGauge(
             progress = ratio,
             barHeight = AppTheme.spacing.space2xs,
-            warningThreshold = StorageMountUi.WarningThreshold,
-            criticalThreshold = StorageMountUi.CriticalThreshold,
-            normalColor = AppTheme.colors.telemetryA,
-            warningColor = AppTheme.colors.degraded,
-            criticalColor = AppTheme.colors.critical,
+            color = mountStatus.colorOr(AppTheme.colors.telemetryA),
         )
     }
 }

@@ -35,7 +35,6 @@ import io.buszi.nascope.ui.common.components.badges.TagChip
 import io.buszi.nascope.ui.common.components.gauges.MiniSparkline
 import io.buszi.nascope.ui.common.components.metrics.MetricSize
 import io.buszi.nascope.ui.common.components.metrics.MetricValue
-import io.buszi.nascope.ui.common.model.CpuCoreUi
 import io.buszi.nascope.ui.common.model.GpuUi
 import io.buszi.nascope.ui.common.modifier.optionalModifier
 import io.buszi.nascope.ui.common.theme.AppTheme
@@ -82,7 +81,8 @@ fun GpuWidget(
         else -> pluralStringResource(Res.plurals.widget_gpu_subtitle_count, viewState.gpus.size, viewState.gpus.size)
     }
     // The hottest GPU stands for all in the header.
-    val temperature = viewState.gpus.mapNotNull { it.temperatureC }.maxOrNull()
+    val hottest = viewState.hottest
+    val temperature = hottest?.temperatureC
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val isFixedHeight = constraints.hasBoundedHeight
@@ -98,12 +98,13 @@ fun GpuWidget(
                         text = statusLabel,
                         status = status,
                         pulsing = status == StatusLevel.Critical,
+                        nearLimit = viewState.isNearLimit,
                     )
                 }
             } else null,
             headerAction = if (isReady && temperature != null) {
                 {
-                    val temperatureStatus = CpuCoreUi.temperatureStatus(temperature)
+                    val temperatureStatus = hottest?.temperatureStatus ?: StatusLevel.Operational
                     StatusChip(
                         text = formatTemperature(temperature),
                         status = temperatureStatus,

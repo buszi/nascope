@@ -24,15 +24,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.buszi.nascope.resources.Res
+import io.buszi.nascope.resources.details_storage_disk_iops
+import io.buszi.nascope.resources.details_storage_disk_latency
+import io.buszi.nascope.resources.details_storage_disks
 import io.buszi.nascope.resources.details_storage_distribution
 import io.buszi.nascope.resources.details_storage_field_device
 import io.buszi.nascope.resources.details_storage_field_filesystem
 import io.buszi.nascope.resources.details_storage_field_free
 import io.buszi.nascope.resources.details_storage_field_options
 import io.buszi.nascope.resources.details_storage_free_format
-import io.buszi.nascope.resources.details_storage_disk_iops
-import io.buszi.nascope.resources.details_storage_disk_latency
-import io.buszi.nascope.resources.details_storage_disks
 import io.buszi.nascope.resources.details_storage_io
 import io.buszi.nascope.resources.details_storage_mounts
 import io.buszi.nascope.resources.details_storage_no_mounts
@@ -54,6 +54,7 @@ import io.buszi.nascope.ui.common.components.badges.StatusChip
 import io.buszi.nascope.ui.common.components.badges.StatusDot
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.components.badges.TagChip
+import io.buszi.nascope.ui.common.components.badges.colorOr
 import io.buszi.nascope.ui.common.components.gauges.LinearGauge
 import io.buszi.nascope.ui.common.components.gauges.MiniSparkline
 import io.buszi.nascope.ui.common.components.inputs.SelectableChip
@@ -61,26 +62,26 @@ import io.buszi.nascope.ui.common.components.metrics.MetricSize
 import io.buszi.nascope.ui.common.components.metrics.MetricValue
 import io.buszi.nascope.ui.common.model.DiskIoUi
 import io.buszi.nascope.ui.common.model.DiskUi
-import io.buszi.nascope.ui.common.model.StorageMountUi
-import io.buszi.nascope.ui.common.model.distinctDevices
-import io.buszi.nascope.ui.common.testing.TestTags
 import io.buszi.nascope.ui.common.model.HistoryChartPairUi
 import io.buszi.nascope.ui.common.model.HistoryChartUi
 import io.buszi.nascope.ui.common.model.ServerHistoryUi
+import io.buszi.nascope.ui.common.model.StorageMountUi
+import io.buszi.nascope.ui.common.model.distinctDevices
+import io.buszi.nascope.ui.common.testing.TestTags
 import io.buszi.nascope.ui.common.theme.AppTheme
-import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
-import io.buszi.nascope.ui.details.components.HistoryTimeAxis
-import io.buszi.nascope.ui.details.components.ServerHistoryChart
-import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import io.buszi.nascope.ui.dashboard.framework.DashboardBrickId
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.SortOrder
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.ViewAction
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.ViewState
 import io.buszi.nascope.ui.details.components.DetailsKeyValueRow
-import io.buszi.nascope.ui.details.components.DetailsStatePlaceholder
-import io.buszi.nascope.ui.details.components.DetailsScaffold
 import io.buszi.nascope.ui.details.components.DetailsPager
+import io.buszi.nascope.ui.details.components.DetailsScaffold
 import io.buszi.nascope.ui.details.components.DetailsSection
+import io.buszi.nascope.ui.details.components.DetailsStatePlaceholder
+import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
+import io.buszi.nascope.ui.details.components.HistoryTimeAxis
+import io.buszi.nascope.ui.details.components.ServerHistoryChart
+import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -133,6 +134,7 @@ fun StorageDetailsScreen(
                         StatusLevel.Operational -> stringResource(Res.string.widget_storage_status_healthy)
                     },
                     status = viewState.overallStatus,
+                    nearLimit = viewState.isNearLimit,
                 )
             }
         } else {
@@ -533,6 +535,7 @@ private fun MountDetailsCard(
             StatusDot(
                 status = status,
                 pulsing = status == StatusLevel.Critical,
+                nearLimit = mount.isNearLimit,
             )
             Text(
                 text = stringResource(Res.string.percentage_format, (ratio * 100).toInt()),
@@ -548,9 +551,7 @@ private fun MountDetailsCard(
         LinearGauge(
             progress = ratio,
             barHeight = AppTheme.spacing.space2xs,
-            warningThreshold = StorageMountUi.WarningThreshold,
-            criticalThreshold = StorageMountUi.CriticalThreshold,
-            normalColor = AppTheme.colors.telemetryA,
+            color = status.colorOr(AppTheme.colors.telemetryA),
         )
 
         Text(

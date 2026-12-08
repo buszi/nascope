@@ -119,6 +119,7 @@ fun NetworkIoWidget(
                         text = statusLabel,
                         status = viewState.overallStatus,
                         pulsing = viewState.overallStatus == StatusLevel.Critical,
+                        nearLimit = viewState.isNearLimit,
                     )
                 }
             } else null,

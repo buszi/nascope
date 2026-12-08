@@ -49,18 +49,18 @@ import io.buszi.nascope.ui.common.components.metrics.MetricValue
 import io.buszi.nascope.ui.common.model.CpuCoreUi
 import io.buszi.nascope.ui.common.testing.TestTags
 import io.buszi.nascope.ui.common.theme.AppTheme
-import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
-import io.buszi.nascope.ui.details.components.HistoryTimeAxis
-import io.buszi.nascope.ui.details.components.ServerHistoryChart
-import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import io.buszi.nascope.ui.dashboard.framework.DashboardBrickId
 import io.buszi.nascope.ui.dashboard.widgets.cpu.CpuDetailsViewModel.SortOrder
 import io.buszi.nascope.ui.dashboard.widgets.cpu.CpuDetailsViewModel.ViewAction
 import io.buszi.nascope.ui.dashboard.widgets.cpu.CpuDetailsViewModel.ViewState
-import io.buszi.nascope.ui.details.components.DetailsStatePlaceholder
 import io.buszi.nascope.ui.details.components.DetailsScaffold
 import io.buszi.nascope.ui.details.components.DetailsSection
 import io.buszi.nascope.ui.details.components.DetailsStat
+import io.buszi.nascope.ui.details.components.DetailsStatePlaceholder
+import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
+import io.buszi.nascope.ui.details.components.HistoryTimeAxis
+import io.buszi.nascope.ui.details.components.ServerHistoryChart
+import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -103,6 +103,7 @@ fun CpuDetailsScreen(
                         StatusLevel.Operational -> stringResource(Res.string.widget_cpu_matrix_status_nominal)
                     },
                     status = viewState.cpu.overallStatus,
+                    nearLimit = viewState.cpu.isNearLimit,
                 )
             }
         } else {
@@ -145,8 +146,7 @@ private fun OverviewSection(
         LinearGauge(
             progress = cpu.usagePercent / 100f,
             modifier = Modifier.padding(vertical = AppTheme.spacing.spaceSm),
-            warningThreshold = CpuCoreUi.UsageWarningPercent / 100f,
-            criticalThreshold = CpuCoreUi.UsageCriticalPercent / 100f,
+            color = cpu.usageStatus.color,
         )
         // Only what the host reports: clock, max clock and package temperature are each left out when missing.
         if (cpu.frequencyGhz != null || cpu.maxFrequencyGhz != null || cpu.temperatureC != null) {

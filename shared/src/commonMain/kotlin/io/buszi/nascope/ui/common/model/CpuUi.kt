@@ -1,6 +1,7 @@
 package io.buszi.nascope.ui.common.model
 
 import androidx.compose.runtime.Immutable
+import io.buszi.nascope.domain.model.telemetry.ServerLevel
 import io.buszi.nascope.domain.telemetry.ObserveCpuUseCase
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import kotlin.math.abs
@@ -21,6 +22,8 @@ data class CpuUi(
     val cores: List<CpuCoreUi> = emptyList(),
     /** Total usage in percent, oldest first. */
     val usageHistory: List<Float> = emptyList(),
+    /** Glances 5's verdict on the total usage; `null` uses [CpuCoreUi.usageStatus]. */
+    val usageLevel: ServerLevel? = null,
 ) {
     val busiestCore: CpuCoreUi?
         get() = cores.maxByOrNull { it.usagePercent }
@@ -34,8 +37,17 @@ data class CpuUi(
     val temperatureStatus: StatusLevel
         get() = temperatureC?.let(CpuCoreUi::temperatureStatus) ?: StatusLevel.Operational
 
+    /** The total usage's status: the server's verdict, else the app's per-core thresholds. */
+    val usageStatus: StatusLevel
+        get() = usageLevel.statusOr { CpuCoreUi.usageStatus(usagePercent) }
+
+    /** Worst of [usageStatus] and [temperatureStatus]. */
     val overallStatus: StatusLevel
-        get() = CpuCoreUi.overallStatus(usagePercent, temperatureC ?: 0f)
+        get() = maxOf(usageStatus, temperatureStatus)
+
+    /** Operational, but the server finds the total usage close to its limit. */
+    val isNearLimit: Boolean
+        get() = overallStatus == StatusLevel.Operational && usageLevel.isNearLimit
 
     companion object {
         private const val HzPerGhz = 1_000_000_000.0
@@ -49,6 +61,7 @@ data class CpuUi(
             temperatureC = data.temperature,
             cores = data.cores.map(CpuCoreUi::from),
             usageHistory = data.usageHistory,
+            usageLevel = data.usage.totalLevel,
         )
 
         /** `+2.4%` / `-1.0%`, one decimal. */

@@ -11,4 +11,9 @@ data class NetworkInterfaceUsage(
     val txBytesPerSec: Long,
     val totalRxBytes: Long,
     val totalTxBytes: Long,
+    /**
+     * Glances 5 only: the worst of its levels for the interface (rates against the link speed, errors);
+     * see [ServerLevel].
+     */
+    val level: ServerLevel? = null,
 )

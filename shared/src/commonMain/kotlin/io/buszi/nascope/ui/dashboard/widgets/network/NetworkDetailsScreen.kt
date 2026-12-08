@@ -50,28 +50,29 @@ import io.buszi.nascope.resources.widget_network_tx
 import io.buszi.nascope.ui.common.components.badges.StatusChip
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.components.badges.TagChip
+import io.buszi.nascope.ui.common.components.badges.colorOr
 import io.buszi.nascope.ui.common.components.gauges.LinearGauge
 import io.buszi.nascope.ui.common.components.gauges.MiniSparkline
 import io.buszi.nascope.ui.common.components.metrics.MetricSize
 import io.buszi.nascope.ui.common.components.metrics.MetricValue
-import io.buszi.nascope.ui.common.model.NetworkInterfaceUi
-import io.buszi.nascope.ui.common.testing.TestTags
 import io.buszi.nascope.ui.common.model.HistoryChartPairUi
 import io.buszi.nascope.ui.common.model.HistoryChartUi
+import io.buszi.nascope.ui.common.model.NetworkInterfaceUi
 import io.buszi.nascope.ui.common.model.ServerHistoryUi
+import io.buszi.nascope.ui.common.testing.TestTags
 import io.buszi.nascope.ui.common.theme.AppTheme
-import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
-import io.buszi.nascope.ui.details.components.HistoryTimeAxis
-import io.buszi.nascope.ui.details.components.ServerHistoryChart
-import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import io.buszi.nascope.ui.dashboard.framework.DashboardBrickId
 import io.buszi.nascope.ui.dashboard.widgets.network.NetworkDetailsViewModel.ViewAction
 import io.buszi.nascope.ui.dashboard.widgets.network.NetworkDetailsViewModel.ViewState
 import io.buszi.nascope.ui.details.components.DetailsKeyValueRow
-import io.buszi.nascope.ui.details.components.DetailsStatePlaceholder
 import io.buszi.nascope.ui.details.components.DetailsScaffold
 import io.buszi.nascope.ui.details.components.DetailsSection
 import io.buszi.nascope.ui.details.components.DetailsStat
+import io.buszi.nascope.ui.details.components.DetailsStatePlaceholder
+import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
+import io.buszi.nascope.ui.details.components.HistoryTimeAxis
+import io.buszi.nascope.ui.details.components.ServerHistoryChart
+import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -123,6 +124,7 @@ fun NetworkDetailsScreen(
                     },
                     status = viewState.overallStatus,
                     pulsing = viewState.overallStatus == StatusLevel.Critical,
+                    nearLimit = viewState.isNearLimit,
                 )
             }
         } else {
@@ -347,6 +349,8 @@ private fun InterfaceDetailsCard(
                         valueText = stringResource(Res.string.percentage_format, (utilization * 100).toInt()),
                         barHeight = AppTheme.spacing.space2xs,
                         normalColor = AppTheme.colors.telemetryB,
+                        // The server's verdict when it gave one, else the gauge's own thresholds.
+                        color = iface.trafficStatus?.colorOr(AppTheme.colors.telemetryB) ?: Color.Unspecified,
                     )
                 }
                 DetailsKeyValueRow(

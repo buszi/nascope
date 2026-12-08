@@ -3,6 +3,7 @@ package io.buszi.nascope.domain.telemetry
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import io.buszi.nascope.domain.model.telemetry.AlertState
 import io.buszi.nascope.domain.model.telemetry.ContainerHealth
 import io.buszi.nascope.domain.model.telemetry.ContainerStatus
 import io.buszi.nascope.domain.model.telemetry.ContainerUsage
@@ -11,7 +12,6 @@ import io.buszi.nascope.domain.model.telemetry.CpuInfo
 import io.buszi.nascope.domain.model.telemetry.CpuUsage
 import io.buszi.nascope.domain.model.telemetry.DiskIoRate
 import io.buszi.nascope.domain.model.telemetry.FileSystemUsage
-import io.buszi.nascope.domain.model.telemetry.AlertState
 import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
@@ -23,6 +23,7 @@ import io.buszi.nascope.domain.model.telemetry.ProcessUsage
 import io.buszi.nascope.domain.model.telemetry.ProgramUsage
 import io.buszi.nascope.domain.model.telemetry.SensorKind
 import io.buszi.nascope.domain.model.telemetry.SensorReading
+import io.buszi.nascope.domain.model.telemetry.ServerLevel
 import io.buszi.nascope.domain.model.telemetry.SwapUsage
 import io.buszi.nascope.domain.model.telemetry.SystemInfo
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
@@ -81,6 +82,7 @@ internal class DemoTelemetrySource(
             ioWaitPercent = (total * 0.05).toFloat(),
             idlePercent = (100.0 - total).toFloat(),
             logicalCores = CORE_COUNT,
+            totalLevel = glancesLevel(total, CPU_THRESHOLDS),
         )
     }
 
@@ -164,12 +166,14 @@ internal class DemoTelemetrySource(
             availableBytes = free,
             cachedBytes = memCached,
             buffersBytes = memBuffers,
+            level = glancesLevel(memUsed * 100.0 / MEM_TOTAL, PERCENT_THRESHOLDS),
         )
     }
 
     override suspend fun fetchSwap(): Result<SwapUsage, TelemetryFailure> = demo {
         swapUsed = walkLong(swapUsed, 20_000_000, 1_000_000_000, 6_000_000_000)
-        SwapUsage(SWAP_TOTAL, swapUsed, SWAP_TOTAL - swapUsed)
+        val level = glancesLevel(swapUsed * 100.0 / SWAP_TOTAL, PERCENT_THRESHOLDS)
+        SwapUsage(SWAP_TOTAL, swapUsed, SWAP_TOTAL - swapUsed, level)
     }
 
     // endregion
@@ -190,7 +194,8 @@ internal class DemoTelemetrySource(
     override suspend fun fetchFileSystems(): Result<List<FileSystemUsage>, TelemetryFailure> = demo {
         mounts.map { m ->
             m.used = walkLong(m.used, m.total / 5_000, m.total / 20, m.total - m.total / 20)
-            FileSystemUsage(m.path, m.device, m.type, m.total, m.used, m.total - m.used, m.options)
+            val level = glancesLevel(m.used * 100.0 / m.total, PERCENT_THRESHOLDS)
+            FileSystemUsage(m.path, m.device, m.type, m.total, m.used, m.total - m.used, m.options, level)
         }
     }
 
@@ -468,7 +473,18 @@ internal class DemoTelemetrySource(
 
     // endregion
 
+    /** The demo plays a Glances 5 server: its verdicts use Glances' default thresholds (careful, warning, critical). */
+    private fun glancesLevel(percent: Double, thresholds: DoubleArray): ServerLevel = when {
+        percent >= thresholds[2] -> ServerLevel.Critical
+        percent >= thresholds[1] -> ServerLevel.Warning
+        percent >= thresholds[0] -> ServerLevel.Careful
+        else -> ServerLevel.Ok
+    }
+
     private companion object {
+        /** Glances' defaults for `mem`, `memswap` and `fs` percentages, and for `cpu` total. */
+        val PERCENT_THRESHOLDS = doubleArrayOf(50.0, 70.0, 90.0)
+        val CPU_THRESHOLDS = doubleArrayOf(65.0, 75.0, 85.0)
         const val CORE_COUNT = 16
         const val MEM_TOTAL = 34_359_738_368L
         const val SWAP_TOTAL = 17_179_869_184L

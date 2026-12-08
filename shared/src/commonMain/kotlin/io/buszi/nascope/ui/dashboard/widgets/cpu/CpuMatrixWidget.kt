@@ -39,6 +39,7 @@ import io.buszi.nascope.ui.common.components.badges.StatusChip
 import io.buszi.nascope.ui.common.components.badges.StatusDot
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.components.badges.TagChip
+import io.buszi.nascope.ui.common.components.badges.color
 import io.buszi.nascope.ui.common.components.gauges.LinearGauge
 import io.buszi.nascope.ui.common.components.gauges.MiniSparkline
 import io.buszi.nascope.ui.common.components.metrics.MetricSize
@@ -100,11 +101,13 @@ fun CpuMatrixWidget(
                         StatusChip(
                             text = statusLabel,
                             status = overallStatus,
+                            nearLimit = viewState.cpu.isNearLimit,
                         )
                     } else {
                         StatusDot(
                             status = overallStatus,
                             pulsing = overallStatus == StatusLevel.Critical,
+                            nearLimit = viewState.cpu.isNearLimit,
                         )
                     }
                 }
@@ -190,9 +193,7 @@ private fun RoomyCpuContent(
                 progress = (cpu.usagePercent / 100f).coerceIn(0f, 1f),
                 barHeight = AppTheme.spacing.spaceXs,
                 modifier = Modifier.weight(1f),
-                normalColor = AppTheme.colors.operational,
-                warningColor = AppTheme.colors.degraded,
-                criticalColor = AppTheme.colors.critical,
+                color = cpu.usageStatus.color,
             )
         }
 
@@ -381,6 +382,7 @@ private fun WideCpuMatrixContent(
     ) {
         AggregateUsageWide(
             usage = viewState.cpu.usagePercent,
+            status = viewState.cpu.usageStatus,
             trend = viewState.cpu.trend,
         )
 
@@ -410,6 +412,7 @@ private fun CompactCpuMatrixContent(
     ) {
         AggregateUsageCompact(
             usage = viewState.cpu.usagePercent,
+            status = viewState.cpu.usageStatus,
             trend = viewState.cpu.trend,
             frequencyGhz = viewState.cpu.frequencyGhz,
         )
@@ -431,12 +434,12 @@ private fun CompactCpuMatrixContent(
 @Composable
 private fun AggregateUsageWide(
     usage: Float,
+    status: StatusLevel,
     trend: String?,
     modifier: Modifier = Modifier,
 ) {
     val ratio = (usage / 100f).coerceIn(0f, 1f)
     val percentage = (ratio * 100).toInt()
-    val status = CpuCoreUi.usageStatus(usage)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -479,9 +482,7 @@ private fun AggregateUsageWide(
         LinearGauge(
             progress = ratio,
             barHeight = AppTheme.spacing.spaceSm,
-            normalColor = AppTheme.colors.operational,
-            warningColor = AppTheme.colors.degraded,
-            criticalColor = AppTheme.colors.critical,
+            color = status.color,
         )
     }
 }
@@ -489,12 +490,12 @@ private fun AggregateUsageWide(
 @Composable
 private fun AggregateUsageCompact(
     usage: Float,
+    status: StatusLevel,
     trend: String?,
     frequencyGhz: Float?,
     modifier: Modifier = Modifier,
 ) {
     val ratio = (usage / 100f).coerceIn(0f, 1f)
-    val status = CpuCoreUi.usageStatus(usage)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -531,9 +532,7 @@ private fun AggregateUsageCompact(
         LinearGauge(
             progress = ratio,
             barHeight = AppTheme.spacing.spaceXs,
-            normalColor = AppTheme.colors.operational,
-            warningColor = AppTheme.colors.degraded,
-            criticalColor = AppTheme.colors.critical,
+            color = status.color,
         )
     }
 }

@@ -8,6 +8,7 @@ import io.buszi.nascope.domain.telemetry.ObserveGpuUseCase
 import io.buszi.nascope.domain.telemetry.RefreshTelemetryUseCase
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.model.GpuUi
+import io.buszi.nascope.ui.common.model.isNearLimit
 import io.buszi.nascope.ui.common.model.overallStatus
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
 import io.buszi.nascope.ui.dashboard.widgets.gpu.GpuViewModel.ViewAction.OnRetry
@@ -62,6 +63,13 @@ class GpuViewModel(
     ) {
         val overallStatus: StatusLevel
             get() = gpus.overallStatus
+
+        val isNearLimit: Boolean
+            get() = gpus.isNearLimit
+
+        /** The hottest GPU that reports a temperature, for the header tag. */
+        val hottest: GpuUi?
+            get() = gpus.filter { it.temperatureC != null }.maxByOrNull { it.temperatureC ?: 0f }
     }
 
     sealed interface ViewAction {

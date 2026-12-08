@@ -74,6 +74,7 @@ class NetworkIoViewModel(
             ?: interfaces.first()
         return ViewState(
             overallStatus = NetworkInterfaceUi.overallStatus(interfaces),
+            isNearLimit = NetworkInterfaceUi.isNearLimit(interfaces),
             interfaces = interfaces,
             selectedInterface = selected,
             aggregateRxBytesPerSec = active.sumOf { it.rxBytesPerSec },
@@ -97,6 +98,7 @@ class NetworkIoViewModel(
     @Stable
     data class ViewState(
         val overallStatus: StatusLevel = StatusLevel.Operational,
+        val isNearLimit: Boolean = false,
         val interfaces: List<NetworkInterfaceUi> = emptyList(),
         val selectedInterface: NetworkInterfaceUi? = null,
         val aggregateRxBytesPerSec: Long = 0L,

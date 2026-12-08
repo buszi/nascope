@@ -1,6 +1,7 @@
 package io.buszi.nascope.ui.common.model
 
 import androidx.compose.runtime.Immutable
+import io.buszi.nascope.domain.model.telemetry.ServerLevel
 import io.buszi.nascope.domain.telemetry.ObserveSensorsUseCase
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import kotlin.math.roundToInt
@@ -15,6 +16,8 @@ data class TemperatureSensorUi(
     val warningThresholdC: Float,
     val criticalThresholdC: Float,
     val history: List<Float> = emptyList(),
+    /** Glances 5's verdict on the reading; `null` compares it with the thresholds. */
+    val serverLevel: ServerLevel? = null,
 ) {
     /** Lowest temperature in [history], or the current one without history. */
     val minHistoryC: Float
@@ -36,13 +39,18 @@ data class TemperatureSensorUi(
     val headroomToCriticalC: Float
         get() = criticalThresholdC - currentTempC
 
-    /** Status derived from the current temperature and the alert thresholds. */
+    /** The server's verdict, else derived from the current temperature and the alert thresholds. */
     val status: StatusLevel
-        get() = when {
-            currentTempC >= criticalThresholdC -> StatusLevel.Critical
-            currentTempC >= warningThresholdC -> StatusLevel.Degraded
-            else -> StatusLevel.Operational
+        get() = serverLevel.statusOr {
+            when {
+                currentTempC >= criticalThresholdC -> StatusLevel.Critical
+                currentTempC >= warningThresholdC -> StatusLevel.Degraded
+                else -> StatusLevel.Operational
+            }
         }
+
+    val isNearLimit: Boolean
+        get() = serverLevel.isNearLimit
 
     /** Current temperature normalized to `[0.0, 1.0]` within [rangeC]. */
     fun progressIn(rangeC: ClosedFloatingPointRange<Float>): Float = normalize(currentTempC, rangeC)
@@ -75,6 +83,7 @@ data class TemperatureSensorUi(
                 warningThresholdC = reading.warning?.let(toCelsius) ?: DefaultWarningC,
                 criticalThresholdC = reading.critical?.let(toCelsius) ?: DefaultCriticalC,
                 history = data.history.map(toCelsius),
+                serverLevel = reading.level,
             )
         }
     }

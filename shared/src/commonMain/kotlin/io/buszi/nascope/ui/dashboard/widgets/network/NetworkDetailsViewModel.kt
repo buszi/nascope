@@ -120,6 +120,9 @@ class NetworkDetailsViewModel(
         val overallStatus: StatusLevel
             get() = NetworkInterfaceUi.overallStatus(interfaces)
 
+        val isNearLimit: Boolean
+            get() = NetworkInterfaceUi.isNearLimit(interfaces)
+
         fun isExpanded(name: String): Boolean = name !in collapsedNames
     }
 
