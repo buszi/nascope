@@ -21,10 +21,11 @@ Live telemetry for your NAS or home server, on your phone, tablet and desktop. N
 ## Features
 
 - **Dashboard of bricks** that adapts to the screen: bottom navigation on phones, a sidebar and a details pane on tablets and desktops.
-- **System overview, CPU** (per core), **memory and swap**, **GPU**, **storage** (mounts and per-disk I/O with IOPS and latency), **network** (per interface), **sensors** (temperatures, fans), **containers** (Docker), **processes** (and programs, grouped by name, with pinning) and Glances' own **alerts**.
+- **System overview, CPU** (per core), **memory and swap**, **GPU**, **storage** (mounts and per-disk I/O with IOPS and latency), **network** (per interface), **sensors** (temperatures, fans), **containers** (Docker, with healthcheck status and uptime), **processes** (and programs, grouped by name, with pinning) and Glances' own **alerts**.
 - **Your dashboard, your order:** turn bricks on and off and drag them into the order you want, in an editor next to the live dashboard (full screen on phones). The layout is kept on the device and used for every server; "Reset to default" brings back the built-in one.
+- **Glances 5, 4 and 3:** the app detects the version and switches by itself when the server is upgraded. On Glances 5 the sparklines are full from the first second (filled from the history the server keeps), the CPU, storage and network details can show the server's whole history (about 40 minutes to 2.5 hours), and the colours follow the thresholds in the server's own `glances.conf`.
 - **Adapts to the server:** bricks that depend on an optional Glances plugin (GPU, alerts) are hidden when the server does not have it; the others show an "unavailable" state when their data cannot be read.
-- **Several servers** ("nodes"), a connection check that tells you what failed (host, Glances, authentication), HTTP and HTTPS, optional basic authentication.
+- **Several servers** ("nodes"), a connection check that tells you what failed and what to change (host, Glances, authentication, Glances 5's stricter defaults), HTTP and HTTPS, optional basic authentication, Glances served under a path.
 - **Demo mode** with moving sample data, to explore the app without a server.
 - A configurable refresh interval; polling pauses while the app is in the background.
 
@@ -34,7 +35,7 @@ Live telemetry for your NAS or home server, on your phone, tablet and desktop. N
 
 ## What you need
 
-A host running Glances in web server mode, reachable from the device. Glances 4 (API v4) and Glances 3 (API v3) are supported. For example with Docker:
+A host running Glances in web server mode, reachable from the device. Glances 5 (API v5), Glances 4 (API v4) and Glances 3 (API v3) are supported. For example with Docker:
 
 ```sh
 docker run -d --restart="always" -p 61208:61208 -e GLANCES_OPT="-w" \
@@ -43,7 +44,13 @@ docker run -d --restart="always" -p 61208:61208 -e GLANCES_OPT="-w" \
 
 Glances serves its API on port `61208` by default. See the [Glances documentation](https://glances.readthedocs.io/en/latest/docker.html) for options (a password, the host network, other plugins). Without access to the Docker socket, Glances has no container data and the containers brick shows as unavailable.
 
-**Behind a reverse proxy** (Caddy, nginx, Traefik, ...): if Glances is published on its own host name over HTTPS, choose **HTTPS** in the connection editor, enter that host name and use port **`443`**, not `61208`. Glances has to be served at the root of its host name: the app has no field for a path prefix such as `/glances`.
+**Behind a reverse proxy** (Caddy, nginx, Traefik, ...): if Glances is published over HTTPS, choose **HTTPS** in the connection editor, enter the proxy's host name and use port **`443`**, not `61208`. If the proxy serves Glances under a path such as `/glances` (or Glances itself runs with `url_prefix`), enter it under **Path (optional)**.
+
+**Glances 5 is stricter by default.** The connection check recognises each of these and says what to change:
+
+- **Bind address:** started directly (pip, a system service), Glances 5 listens on `127.0.0.1` only, so other devices get "connection refused". Start it with `glances -w -B 0.0.0.0`, or set `bind_address = 0.0.0.0` under `[outputs]` in `glances.conf`. The Docker image already listens on every address.
+- **Allowed host names:** a Glances 5 that listens on `127.0.0.1` (for example behind a proxy that passes the original host name), or that has `webui_allowed_hosts` set, answers every other name with "Invalid host header". Add the name you enter in Nascope to `webui_allowed_hosts` under `[outputs]`.
+- **Password:** Glances 5 no longer reads the Glances 4 password file. Run `glances --set-password`, and paste the line it prints as `password = ...` under `[outputs]` in `glances.conf`. After an upgrade the app asks for the password instead of reporting an unknown server. After 10 failed logins a minute Glances 5 turns the device away for a while; the app does not retry a refused password more than once a minute by itself.
 
 ## Install
 
@@ -188,7 +195,7 @@ AppTheme {
 ### Glances Telemetry Backend
 Nascope connects to hosts running the [Glances](https://github.com/nicolargo/glances) monitoring service via its REST API (default port `61208`).
 - **Connection Lifecycle**: First-launch onboarding captures base URL, port, protocol, and optional authentication secret. A pre-flight handshake validates DNS resolution, HTTP status, and Glances API status before entering the live dashboard.
-- **Telemetry Collection**: One shared polling loop per Glances plugin in `:domain`, paced by a global refresh interval setting (fast plugins at the setting, slower ones at 5x, at most every 30 s) and paused while the app is in the background. A failed poll keeps the last value as stale before the brick goes offline. Charts use in-memory history (60 samples).
+- **Telemetry Collection**: One shared polling loop per Glances plugin in `:domain`, paced by a global refresh interval setting (fast plugins at the setting, slower ones at 5x, at most every 30 s) and paused while the app is in the background. A failed poll keeps the last value as stale before the brick goes offline. Charts use in-memory history (60 samples), filled from the server's own history on Glances 5.
 - **Demo Mode**: A built-in demo source produces moving values without a server, so the app can be explored and tested without a NAS.
 
 ### Adaptivity & Screen Form Factor Strategy

@@ -2,6 +2,44 @@
 
 All notable changes to Nascope. The format follows [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-08
+
+Glances 5: everything works as it did with Glances 4, and the app uses what Glances 5 adds.
+
+### Added
+
+- **Glances 5 support** (API v5), next to Glances 4 and 3. The app detects the version and switches by itself when a server is upgraded or downgraded, with no setup again.
+- **Sparklines full from the first second** on Glances 5: on launch, after switching servers and when you come back to the app, CPU, network, storage and GPU sparklines are filled from the history the server keeps, instead of starting empty.
+- **The server's whole history in the details** on Glances 5: the CPU, storage and network details have a LIVE / SERVER switch that shows everything the server keeps (about 40 minutes to 2.5 hours), with a time axis. Short spikes stay visible. Nothing extra is requested while LIVE is selected.
+- **The server's own thresholds** on Glances 5: CPU, memory, swap, load, mounts, network, sensors and GPU take their colour from the thresholds in the server's `glances.conf`, so the app agrees with Glances' alerts. A value past the "careful" threshold stays green with an amber ring around its dot.
+- **Container health:** containers with a healthcheck show HEALTHY, UNHEALTHY or STARTING. An unhealthy container turns amber, sorts near the top and is counted in the brick's subtitle.
+- **Glances served under a path:** the connection editor has an optional Path field, for a reverse proxy that serves Glances at e.g. `https://example.org/glances`, or Glances 5's `url_prefix`.
+- **Guidance for Glances 5's stricter defaults:** the connection check says what to change when Glances listens on `127.0.0.1` only (the bind address), refuses the host name you use (`webui_allowed_hosts`), or locks the device out after failed logins. "Access denied" explains how to set the password again after an upgrade (`glances --set-password`).
+- The nodes screen says why the active server is offline and offers "Enter password" when the server refuses the saved one.
+
+### Changed
+
+- A password the server refused is not sent again more than once a minute, so the app never locks itself out of a Glances 5 server (10 failed logins a minute by default) and the right password typed into the editor still gets through.
+- A server upgraded to Glances 5 with an old password asks for the password instead of reporting "This does not look like a Glances server".
+
+### Fixed
+
+- Glances 5: container uptime is shown again (Glances 5 replaced the formatted uptime with the start time).
+- Details screens on short tablets: with the on-screen keyboard open, the process search results can be scrolled into view above it.
+
+### Known limitations
+
+- Alert details on Glances 5 have no min / avg / max and no message: Glances 5 no longer sends them.
+- Server history, the server's thresholds and the LIVE / SERVER switch need Glances 5; on Glances 3 and 4 the app works as before.
+- The layout is the same for every server; there are no presets and no layout per screen size.
+- The Windows and Linux packages are not code signed (SmartScreen asks once) and not in a package manager yet (winget, Scoop, apt repository, Flatpak).
+- Before the deb is installed, GNOME Software shows its license as "unknown" and no icon: it reads neither from a package file. Both show once the app is installed.
+- On Windows the first launch after installing or updating takes several seconds (Microsoft Defender checks the new files); later launches are quick.
+- A certificate from a public authority reached under a name it does not cover (e.g. by IP) is a plain TLS error, with no offer to trust it.
+- Bricks that need extra Glances configuration (service checks, S.M.A.R.T. disk health) are not included.
+- No notifications, system tray or command palette yet.
+- The macOS build is not notarized and runs on Apple Silicon only.
+
 ## [1.2.0] - 2026-11-18
 
 Your dashboard, your order: choose which bricks to show and arrange them.
