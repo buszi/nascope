@@ -49,6 +49,10 @@ import io.buszi.nascope.ui.common.components.metrics.MetricValue
 import io.buszi.nascope.ui.common.model.CpuCoreUi
 import io.buszi.nascope.ui.common.testing.TestTags
 import io.buszi.nascope.ui.common.theme.AppTheme
+import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
+import io.buszi.nascope.ui.details.components.HistoryTimeAxis
+import io.buszi.nascope.ui.details.components.ServerHistoryChart
+import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import io.buszi.nascope.ui.dashboard.framework.DashboardBrickId
 import io.buszi.nascope.ui.dashboard.widgets.cpu.CpuDetailsViewModel.SortOrder
 import io.buszi.nascope.ui.dashboard.widgets.cpu.CpuDetailsViewModel.ViewAction
@@ -109,8 +113,8 @@ fun CpuDetailsScreen(
             DetailsStatePlaceholder(viewState.widgetState)
         } else {
             OverviewSection(viewState = viewState)
-            if (viewState.cpu.usageHistory.size >= 2) {
-                HistorySection(viewState = viewState)
+            if (viewState.cpu.usageHistory.size >= 2 || viewState.serverHistory.isAvailable) {
+                HistorySection(viewState = viewState, onViewAction = onViewAction)
             }
             if (viewState.cpu.cores.isNotEmpty()) {
                 CoresSection(viewState = viewState, onViewAction = onViewAction)
@@ -192,41 +196,62 @@ private fun OverviewSection(
 @Composable
 private fun HistorySection(
     viewState: ViewState,
+    onViewAction: (ViewAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val server = viewState.serverHistory
+    val serverChart = server.chart.takeIf { server.showsServer }
+    val average = serverChart?.average ?: viewState.cpu.usageHistoryAverage
+    val peak = serverChart?.peak ?: viewState.cpu.usageHistoryPeak
     DetailsSection(
         title = stringResource(Res.string.details_cpu_history),
         modifier = modifier,
-        headerAction = {
-            Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceSm)) {
-                Text(
-                    text = stringResource(
-                        Res.string.details_cpu_history_average,
-                        formatPercentValue(viewState.cpu.usageHistoryAverage),
-                    ),
-                    style = AppTheme.typography.labelCode,
-                    color = AppTheme.colors.textMuted,
-                )
-                Text(
-                    text = stringResource(
-                        Res.string.details_cpu_history_peak,
-                        formatPercentValue(viewState.cpu.usageHistoryPeak),
-                    ),
-                    style = AppTheme.typography.labelCode,
-                    color = AppTheme.colors.textMuted,
-                )
+        headerAction = if (server.showsServer && serverChart == null) {
+            null
+        } else {
+            {
+                Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceSm)) {
+                    Text(
+                        text = stringResource(Res.string.details_cpu_history_average, formatPercentValue(average)),
+                        style = AppTheme.typography.labelCode,
+                        color = AppTheme.colors.textMuted,
+                    )
+                    Text(
+                        text = stringResource(Res.string.details_cpu_history_peak, formatPercentValue(peak)),
+                        style = AppTheme.typography.labelCode,
+                        color = AppTheme.colors.textMuted,
+                    )
+                }
             }
         },
     ) {
-        MiniSparkline(
-            data = viewState.cpu.usageHistory,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(AppTheme.dimensions.sparklineHeight * 2),
-            lineColor = AppTheme.colors.telemetryA,
-            minValue = 0f,
-            maxValue = (viewState.cpu.usageHistoryPeak * 1.25f).coerceIn(20f, 100f),
-        )
+        if (server.isAvailable) {
+            HistoryRangeSwitch(
+                range = server.range,
+                onSelect = { onViewAction(ViewAction.OnSelectHistoryRange(it)) },
+                modifier = Modifier.padding(bottom = AppTheme.spacing.spaceSm),
+            )
+        }
+        when {
+            !server.showsServer -> MiniSparkline(
+                data = viewState.cpu.usageHistory,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(AppTheme.dimensions.sparklineHeight * 2),
+                lineColor = AppTheme.colors.telemetryA,
+                minValue = 0f,
+                maxValue = (viewState.cpu.usageHistoryPeak * 1.25f).coerceIn(20f, 100f),
+            )
+            serverChart != null -> {
+                ServerHistoryChart(
+                    chart = serverChart,
+                    color = AppTheme.colors.telemetryA,
+                    maxValue = (serverChart.peak * 1.25f).coerceIn(20f, 100f),
+                )
+                HistoryTimeAxis(chart = serverChart, modifier = Modifier.padding(top = AppTheme.spacing.spaceXs))
+            }
+            else -> ServerHistoryPlaceholder(isLoading = server.isLoading)
+        }
     }
 }
 

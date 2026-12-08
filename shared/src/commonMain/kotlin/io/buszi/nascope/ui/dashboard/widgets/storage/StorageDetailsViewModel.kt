@@ -4,20 +4,28 @@ import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.buszi.nascope.domain.model.telemetry.TelemetryState
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryAvailableUseCase
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase.Metric
 import io.buszi.nascope.domain.telemetry.ObserveStorageUseCase
 import io.buszi.nascope.domain.telemetry.RefreshTelemetryUseCase
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
 import io.buszi.nascope.ui.common.model.DiskIoUi
 import io.buszi.nascope.ui.common.model.DiskUi
+import io.buszi.nascope.ui.common.model.HistoryChartPairUi
+import io.buszi.nascope.ui.common.model.HistoryRange
+import io.buszi.nascope.ui.common.model.ServerHistoryUi
 import io.buszi.nascope.ui.common.model.StorageMountUi
 import io.buszi.nascope.ui.common.model.StorageUi
 import io.buszi.nascope.ui.common.model.distinctDevices
 import io.buszi.nascope.ui.common.model.overallStatus
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
-import io.buszi.nascope.ui.dashboard.widgets.toWidgetState
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.ViewAction.OnDisksPage
+import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.ViewAction.OnSelectHistoryRange
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.ViewAction.OnSelectSort
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.ViewAction.OnToggleMount
+import io.buszi.nascope.ui.dashboard.widgets.toWidgetState
+import io.buszi.nascope.ui.details.ServerHistoryRange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,17 +38,30 @@ import org.koin.core.annotation.KoinViewModel
 class StorageDetailsViewModel(
     private val observeStorage: ObserveStorageUseCase,
     private val refreshTelemetry: RefreshTelemetryUseCase,
+    observeServerHistory: ObserveServerHistoryUseCase,
+    observeServerHistoryAvailable: ObserveServerHistoryAvailableUseCase,
 ) : ViewModel() {
 
     private val mutableViewState = MutableStateFlow(ViewState())
     val viewState: StateFlow<ViewState> = mutableViewState.asStateFlow()
 
+    private val serverHistory = ServerHistoryRange(
+        scope = viewModelScope,
+        available = observeServerHistoryAvailable(),
+        observe = { observeServerHistory(Metric.DiskRates) },
+        toChart = { HistoryChartPairUi.from(it) },
+    )
+
     init {
         observeTelemetry()
+        serverHistory.state
+            .onEach { history -> mutableViewState.update { it.copy(serverHistory = history) } }
+            .launchIn(viewModelScope)
     }
 
     fun onViewAction(action: ViewAction) {
         when (action) {
+            is OnSelectHistoryRange -> serverHistory.select(action.range)
             is OnSelectSort -> mutableViewState.update { it.copy(sortOrder = action.sortOrder) }
             is OnToggleMount -> toggleMount(action.mountPoint)
             is OnDisksPage -> mutableViewState.update { it.copy(disksPage = (it.disksPage + action.delta).coerceIn(0, it.disksPageCount - 1)) }
@@ -91,6 +112,7 @@ class StorageDetailsViewModel(
         val disksPage: Int = 0,
         val sortOrder: SortOrder = SortOrder.Usage,
         val expandedMountPoint: String? = null,
+        val serverHistory: ServerHistoryUi<HistoryChartPairUi> = ServerHistoryUi(),
         val widgetState: WidgetState = WidgetState.Loading,
     ) {
         val disksPageCount: Int
@@ -127,6 +149,7 @@ class StorageDetailsViewModel(
     }
 
     sealed interface ViewAction {
+        data class OnSelectHistoryRange(val range: HistoryRange) : ViewAction
         data class OnSelectSort(val sortOrder: SortOrder) : ViewAction
         data class OnToggleMount(val mountPoint: String) : ViewAction
 

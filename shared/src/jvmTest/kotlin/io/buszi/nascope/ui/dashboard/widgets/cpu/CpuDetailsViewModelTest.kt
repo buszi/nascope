@@ -1,5 +1,9 @@
 package io.buszi.nascope.ui.dashboard.widgets.cpu
 
+import io.buszi.nascope.ui.dashboard.widgets.cpu.CpuDetailsViewModel.ViewAction.OnSelectHistoryRange
+import io.mockk.verify
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase.Metric
+import io.buszi.nascope.ui.common.model.HistoryRange
 import app.cash.turbine.turbineScope
 import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.telemetry.CpuCoreUsage
@@ -10,6 +14,7 @@ import io.buszi.nascope.domain.model.telemetry.TelemetryState
 import io.buszi.nascope.domain.telemetry.ObserveCpuUseCase
 import io.buszi.nascope.domain.telemetry.ObserveCpuUseCase.Data
 import io.buszi.nascope.domain.telemetry.RefreshTelemetryUseCase
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase
 import io.buszi.nascope.test.TestCoroutineRule
 import io.buszi.nascope.test.cancelAndConsumeItems
 import io.buszi.nascope.ui.common.model.CpuCoreUi
@@ -44,11 +49,20 @@ class CpuDetailsViewModelTest {
     private val refreshTelemetry = mockk<RefreshTelemetryUseCase>()
     private val states = MutableStateFlow<TelemetryState<Data>>(TelemetryState.Loading)
 
+    private val historyAvailable = MutableStateFlow(false)
+    private val serverHistory =
+        MutableStateFlow<TelemetryState<ObserveServerHistoryUseCase.Data>>(TelemetryState.Loading)
+    private val observeServerHistory = mockk<ObserveServerHistoryUseCase> {
+        every { this@mockk(any()) } returns serverHistory
+    }
+
     private val viewModel by lazy {
         every { observeCpu() } returns states
         CpuDetailsViewModel(
             observeCpu = observeCpu,
             refreshTelemetry = refreshTelemetry,
+            observeServerHistory = observeServerHistory,
+            observeServerHistoryAvailable = { historyAvailable },
         )
     }
 
@@ -127,6 +141,44 @@ class CpuDetailsViewModelTest {
         assertEquals(listOf(2, 0, 1), viewModel.viewState.value.sortedCores.map { it.index })
         viewModel.onViewAction(OnSelectSort(SortOrder.Core))
         assertEquals(listOf(0, 1, 2), viewModel.viewState.value.sortedCores.map { it.index })
+    }
+
+    @Test
+    fun cpuDetailsCollectTheServerHistoryOnlyWhileServerIsSelected() = runTest {
+        historyAvailable.value = true
+        viewModel
+        runCurrent()
+        assertEquals(true, viewModel.viewState.value.serverHistory.isAvailable)
+        verify(exactly = 0) { observeServerHistory(any()) }
+
+        viewModel.onViewAction(OnSelectHistoryRange(HistoryRange.Server))
+        serverHistory.value = TelemetryState.Ready(
+            ObserveServerHistoryUseCase.Data(
+                timestampsEpochSeconds = List(1200) { 1_000.0 + it * 2 },
+                first = mapOf(null to List(1200) { if (it == 600) 90f else 10f }),
+            ),
+            isStale = false,
+        )
+        runCurrent()
+
+        val chart = viewModel.viewState.value.serverHistory.chart!!
+        assertEquals(90f, chart.peak)
+        assertEquals(40, chart.spanMinutes)
+        verify(exactly = 1) { observeServerHistory(Metric.CpuTotal) }
+
+        viewModel.onViewAction(OnSelectHistoryRange(HistoryRange.Live))
+        runCurrent()
+        assertEquals(0, serverHistory.subscriptionCount.value)
+        assertNull(viewModel.viewState.value.serverHistory.chart)
+    }
+
+    @Test
+    fun cpuDetailsOfferNoServerRangeWithoutServerHistory() = runTest {
+        viewModel.onViewAction(OnSelectHistoryRange(HistoryRange.Server))
+        runCurrent()
+
+        assertEquals(HistoryRange.Live, viewModel.viewState.value.serverHistory.range)
+        verify(exactly = 0) { observeServerHistory(any()) }
     }
 
     companion object {

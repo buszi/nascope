@@ -1,5 +1,8 @@
 package io.buszi.nascope.ui.dashboard.widgets.storage
 
+import io.mockk.verify
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase.Metric
+import io.buszi.nascope.ui.common.model.HistoryRange
 import io.buszi.nascope.domain.model.telemetry.DiskIoRate
 import io.buszi.nascope.domain.model.telemetry.FileSystemUsage
 import io.buszi.nascope.domain.telemetry.ObserveStorageUseCase
@@ -16,6 +19,7 @@ import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.domain.model.telemetry.TelemetryState
 import io.buszi.nascope.domain.telemetry.RefreshTelemetryUseCase
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase
 import io.buszi.nascope.test.TestCoroutineRule
 import io.buszi.nascope.test.cancelAndConsumeItems
 import io.buszi.nascope.ui.dashboard.widgets.WidgetState
@@ -44,9 +48,21 @@ class StorageDetailsViewModelTest {
     private val refreshTelemetry = mockk<RefreshTelemetryUseCase>()
     private val states = MutableStateFlow<TelemetryState<Data>>(TelemetryState.Loading)
 
+    private val historyAvailable = MutableStateFlow(false)
+    private val serverHistory =
+        MutableStateFlow<TelemetryState<ObserveServerHistoryUseCase.Data>>(TelemetryState.Loading)
+    private val observeServerHistory = mockk<ObserveServerHistoryUseCase> {
+        every { this@mockk(any()) } returns serverHistory
+    }
+
     private val viewModel by lazy {
         every { observeStorage() } returns states
-        StorageDetailsViewModel(observeStorage = observeStorage, refreshTelemetry = refreshTelemetry)
+        StorageDetailsViewModel(
+            observeStorage = observeStorage,
+            refreshTelemetry = refreshTelemetry,
+            observeServerHistory = observeServerHistory,
+            observeServerHistoryAvailable = { historyAvailable },
+        )
     }
 
     private suspend fun TestScope.viewStates(vararg steps: TelemetryState<Data>): List<ViewState> {
@@ -169,6 +185,29 @@ class StorageDetailsViewModelTest {
         assertEquals(590L, viewState.totalUsedBytes)
         assertEquals(510L, viewState.totalFreeBytes)
         assertEquals(590f / 1_100f, viewState.totalUsageRatio)
+    }
+
+    @Test
+    fun storageDetailsShowTheServersSummedReadAndWriteWhileServerIsSelected() = runTest {
+        historyAvailable.value = true
+        viewModel
+        runCurrent()
+
+        viewModel.onViewAction(StorageDetailsViewModel.ViewAction.OnSelectHistoryRange(HistoryRange.Server))
+        serverHistory.value = TelemetryState.Ready(
+            ObserveServerHistoryUseCase.Data(
+                timestampsEpochSeconds = listOf(1_000.0, 1_002.0),
+                first = mapOf(null to listOf(1f, 2f)),
+                second = mapOf(null to listOf(3f, 4f)),
+            ),
+            isStale = false,
+        )
+        runCurrent()
+
+        val charts = viewModel.viewState.value.serverHistory.chart!!
+        assertEquals(listOf(1f, 2f), charts.first?.values)
+        assertEquals(listOf(3f, 4f), charts.second?.values)
+        verify(exactly = 1) { observeServerHistory(Metric.DiskRates) }
     }
 
     companion object {

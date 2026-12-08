@@ -6,6 +6,7 @@ import com.github.michaelbull.result.fold
 import com.github.michaelbull.result.map
 import io.buszi.nascope.domain.foreground.AppForegroundState
 import io.buszi.nascope.domain.model.settings.RefreshInterval
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.TelemetryFailure
 import io.buszi.nascope.domain.settings.ObserveRefreshIntervalUseCase
 import kotlinx.coroutines.CoroutineDispatcher
@@ -89,19 +90,26 @@ internal class TelemetryPollerImpl(
         fields: List<String>,
         slots: Int,
     ): Result<SlotHistory, TelemetryFailure> {
-        val source = loopSources.value[plugin] ?: return Err(TelemetryFailure.PluginUnavailable)
         val period = observeRefreshInterval().first().seconds.seconds
         // Enough points to cover the slots at the server's densest spacing; the server keeps at most 1200.
         val points = (slots * period.inWholeSeconds / DensestServerSpacingSeconds + 1).toInt()
-            .coerceAtMost(MaxServerPoints)
-        return withContext(dispatcher) { source.fetchHistory(plugin.glancesName, fields, item = null, points = points) }
-            .map { history ->
-                history.series.mapValues { (_, items) ->
-                    items.mapValues { (_, values) ->
-                        resampleHistory(history.timestampsEpochSeconds, values, period, slots)
-                    }
+            .coerceAtMost(MaxServerHistoryPoints)
+        return fetchServerHistory(plugin, fields, points).map { history ->
+            history.series.mapValues { (_, items) ->
+                items.mapValues { (_, values) ->
+                    resampleHistory(history.timestampsEpochSeconds, values, period, slots)
                 }
             }
+        }
+    }
+
+    override suspend fun fetchServerHistory(
+        plugin: TelemetryPlugin,
+        fields: List<String>,
+        points: Int,
+    ): Result<MetricHistory, TelemetryFailure> {
+        val source = loopSources.value[plugin] ?: return Err(TelemetryFailure.PluginUnavailable)
+        return withContext(dispatcher) { source.fetchHistory(plugin.glancesName, fields, item = null, points = points) }
     }
 
     private fun <T> poll(
@@ -181,7 +189,7 @@ internal class TelemetryPollerImpl(
                     },
                 )
                 val interval = observeRefreshInterval().first()
-                val period = if (unavailable) slowPeriod(interval) else periodOf(plugin.tier, interval, loaded)
+                val period = if (unavailable) interval.slowPeriod else periodOf(plugin.tier, interval, loaded)
                 // Wakes up early when refresh() is called.
                 withTimeoutOrNull(period) { refreshRequests.first() }
             }
@@ -190,19 +198,14 @@ internal class TelemetryPollerImpl(
 
     private fun periodOf(tier: PollTier, interval: RefreshInterval, loaded: Boolean): Duration = when (tier) {
         PollTier.Fast -> interval.seconds.seconds
-        PollTier.Slow -> slowPeriod(interval)
-        PollTier.Static -> if (loaded) Duration.INFINITE else slowPeriod(interval)
+        PollTier.Slow -> interval.slowPeriod
+        PollTier.Static -> if (loaded) Duration.INFINITE else interval.slowPeriod
     }
 
-    private fun slowPeriod(interval: RefreshInterval): Duration =
-        minOf((interval.seconds * SlowFactor).seconds, MaxSlowPeriod)
 
     private companion object {
-        const val SlowFactor = 5
-        val MaxSlowPeriod = 30.seconds
         val ForgetAfter = 30.seconds
         const val FailuresBeforeFailed = 3
         const val DensestServerSpacingSeconds = 2
-        const val MaxServerPoints = 1200
     }
 }

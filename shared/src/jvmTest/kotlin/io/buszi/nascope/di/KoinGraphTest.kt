@@ -23,6 +23,8 @@ import io.buszi.nascope.domain.telemetry.ObserveAvailablePluginsUseCase
 import io.buszi.nascope.domain.telemetry.ObserveGpuUseCase
 import io.buszi.nascope.domain.telemetry.ObserveProgramsUseCase
 import io.buszi.nascope.domain.telemetry.ObserveSensorsUseCase
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryAvailableUseCase
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase
 import io.buszi.nascope.domain.telemetry.ObserveStorageUseCase
 import io.buszi.nascope.domain.telemetry.ObserveMemoryUseCase
 import io.buszi.nascope.domain.telemetry.ObserveProcessesUseCase
@@ -70,6 +72,8 @@ class KoinGraphTest {
         assertNotNull(koin.get<ObserveProcessesUseCase>())
         assertNotNull(koin.get<RefreshTelemetryUseCase>())
         assertNotNull(koin.get<ObserveCpuUseCase>())
+        assertNotNull(koin.get<ObserveServerHistoryUseCase>())
+        assertNotNull(koin.get<ObserveServerHistoryAvailableUseCase>())
         assertNotNull(koin.get<ObserveStorageUseCase>())
         assertNotNull(koin.get<ObserveNetworkUseCase>())
         assertNotNull(koin.get<ObserveSensorsUseCase>())

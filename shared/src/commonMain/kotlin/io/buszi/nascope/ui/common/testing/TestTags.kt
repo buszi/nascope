@@ -94,6 +94,8 @@ object TestTags {
     const val DetailsPagerPrevious: String = "details_pager_prev"
     const val DetailsPagerNext: String = "details_pager_next"
     const val DetailsPagerIndicator: String = "details_pager_indicator"
+    fun historyRange(rangeName: String): String = "history_range_${rangeName.snake()}"
+    const val HistoryServerChart: String = "history_server_chart"
 
     // Storage details
     fun storageSort(orderName: String): String = "storage_sort_${orderName.snake()}"

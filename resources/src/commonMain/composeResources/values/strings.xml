@@ -241,6 +241,12 @@
     <string name="details_cpu_stat_busiest_core">BUSIEST CORE</string>
     <string name="details_cpu_busiest_core_format">CORE %1$s // %2$d%</string>
     <string name="details_cpu_history">USAGE HISTORY</string>
+    <string name="details_history_range_live">LIVE</string>
+    <string name="details_history_range_server">SERVER</string>
+    <string name="details_history_axis_minutes_ago">-%1$d MIN</string>
+    <string name="details_history_axis_now">NOW</string>
+    <string name="details_history_loading">LOADING SERVER HISTORY…</string>
+    <string name="details_history_empty">NO SERVER HISTORY YET</string>
     <string name="details_cpu_history_average">AVG %1$s%</string>
     <string name="details_cpu_history_peak">PEAK %1$s%</string>
     <string name="details_cpu_cores">CORES</string>

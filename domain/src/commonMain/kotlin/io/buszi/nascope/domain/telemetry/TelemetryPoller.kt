@@ -11,6 +11,7 @@ import io.buszi.nascope.domain.model.telemetry.GlancesAlert
 import io.buszi.nascope.domain.model.telemetry.GpuUsage
 import io.buszi.nascope.domain.model.telemetry.LoadAverage
 import io.buszi.nascope.domain.model.telemetry.MemoryUsage
+import io.buszi.nascope.domain.model.telemetry.MetricHistory
 import io.buszi.nascope.domain.model.telemetry.NetworkInterfaceUsage
 import io.buszi.nascope.domain.model.telemetry.ProcessCount
 import io.buszi.nascope.domain.model.telemetry.ProcessUsage
@@ -57,6 +58,16 @@ internal interface TelemetryPoller {
         fields: List<String>,
         slots: Int,
     ): Result<SlotHistory, TelemetryFailure>
+
+    /**
+     * The newest [points] of the server's own history of [plugin] for [fields] (Glances 5), as the server keeps it.
+     * Same source rule as [fetchHistory].
+     */
+    suspend fun fetchServerHistory(
+        plugin: TelemetryPlugin,
+        fields: List<String>,
+        points: Int,
+    ): Result<MetricHistory, TelemetryFailure>
 
     /** Makes every running loop poll now instead of waiting for its period. */
     fun refresh()

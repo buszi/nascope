@@ -32,6 +32,7 @@ class TestTagsTest {
         assertEquals("containers_filter_restarting", TestTags.containersFilter("Restarting"))
         assertEquals("process_filter_disk_sleep", TestTags.processFilter("DiskSleep"))
         assertEquals("nav_dashboard", TestTags.navigation("Dashboard"))
+        assertEquals("history_range_server", TestTags.historyRange("Server"))
     }
 
     @Test

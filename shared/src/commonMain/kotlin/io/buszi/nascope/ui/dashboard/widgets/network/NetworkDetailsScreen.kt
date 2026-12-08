@@ -56,7 +56,14 @@ import io.buszi.nascope.ui.common.components.metrics.MetricSize
 import io.buszi.nascope.ui.common.components.metrics.MetricValue
 import io.buszi.nascope.ui.common.model.NetworkInterfaceUi
 import io.buszi.nascope.ui.common.testing.TestTags
+import io.buszi.nascope.ui.common.model.HistoryChartPairUi
+import io.buszi.nascope.ui.common.model.HistoryChartUi
+import io.buszi.nascope.ui.common.model.ServerHistoryUi
 import io.buszi.nascope.ui.common.theme.AppTheme
+import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
+import io.buszi.nascope.ui.details.components.HistoryTimeAxis
+import io.buszi.nascope.ui.details.components.ServerHistoryChart
+import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import io.buszi.nascope.ui.dashboard.framework.DashboardBrickId
 import io.buszi.nascope.ui.dashboard.widgets.network.NetworkDetailsViewModel.ViewAction
 import io.buszi.nascope.ui.dashboard.widgets.network.NetworkDetailsViewModel.ViewState
@@ -230,12 +237,21 @@ private fun InterfacesSection(
         title = stringResource(Res.string.details_network_interfaces),
         modifier = modifier,
     ) {
+        val server = viewState.serverHistory
+        if (server.isAvailable) {
+            HistoryRangeSwitch(
+                range = server.range,
+                onSelect = { onViewAction(ViewAction.OnSelectHistoryRange(it)) },
+                modifier = Modifier.padding(bottom = AppTheme.spacing.spaceSm),
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceSm)) {
             viewState.interfaces.forEach { iface ->
                 InterfaceDetailsCard(
                     iface = iface,
                     expanded = viewState.isExpanded(iface.name),
                     onToggle = { onViewAction(ViewAction.OnToggleInterface(iface.name)) },
+                    server = server,
                 )
             }
         }
@@ -248,8 +264,11 @@ private fun InterfaceDetailsCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    server: ServerHistoryUi<Map<String, HistoryChartPairUi>> = ServerHistoryUi(),
 ) {
     val shape = AppTheme.shapes.base
+    val showsServer = expanded && server.showsServer
+    val serverCharts = server.chart?.get(iface.name).takeIf { showsServer }
     val linkStatus = if (iface.isUp) StatusLevel.Operational else StatusLevel.Degraded
 
     Column(
@@ -297,6 +316,8 @@ private fun InterfaceDetailsCard(
             history = iface.rxHistory,
             color = AppTheme.colors.telemetryB,
             showHistory = expanded,
+            showsServer = showsServer,
+            serverChart = serverCharts?.first,
         )
         ThroughputChannel(
             label = stringResource(Res.string.widget_network_tx),
@@ -305,7 +326,17 @@ private fun InterfaceDetailsCard(
             history = iface.txHistory,
             color = AppTheme.colors.telemetryA,
             showHistory = expanded,
+            showsServer = showsServer,
+            serverChart = serverCharts?.second,
         )
+        if (showsServer) {
+            // Only under a drawn chart: an idle interface's all-zero history draws none, as in LIVE.
+            val drawn = listOfNotNull(serverCharts?.first, serverCharts?.second).firstOrNull { it.hasTraffic }
+            when {
+                drawn != null -> HistoryTimeAxis(chart = drawn)
+                serverCharts == null -> ServerHistoryPlaceholder(isLoading = server.isLoading)
+            }
+        }
 
         if (expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceXs)) {
@@ -348,7 +379,10 @@ private fun ThroughputChannel(
     color: Color,
     showHistory: Boolean,
     modifier: Modifier = Modifier,
+    showsServer: Boolean = false,
+    serverChart: HistoryChartUi? = null,
 ) {
+    val peak = if (showsServer) serverChart?.peak?.toLong() ?: 0L else peakBytesPerSec
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.space2xs),
@@ -369,11 +403,11 @@ private fun ThroughputChannel(
                 color = AppTheme.colors.textMuted,
                 modifier = Modifier.weight(1f),
             )
-            if (showHistory && peakBytesPerSec > 0L) {
+            if (showHistory && peak > 0L) {
                 Text(
                     text = stringResource(
                         Res.string.details_network_peak_format,
-                        BitrateFormatter.formatBitrate(peakBytesPerSec),
+                        BitrateFormatter.formatBitrate(peak),
                     ),
                     style = AppTheme.typography.labelCode,
                     color = AppTheme.colors.textMuted,
@@ -385,7 +419,11 @@ private fun ThroughputChannel(
                 color = AppTheme.colors.textPrimary,
             )
         }
-        if (showHistory && history.size >= 2 && history.any { it > 0f }) {
+        if (showsServer) {
+            serverChart?.takeIf { it.hasTraffic }?.let {
+                ServerHistoryChart(chart = it, color = color)
+            }
+        } else if (showHistory && history.size >= 2 && history.any { it > 0f }) {
             MiniSparkline(
                 data = history,
                 modifier = Modifier
@@ -410,3 +448,6 @@ private fun NetworkDetailsScreenPreview(
         )
     }
 }
+
+private val HistoryChartUi.hasTraffic: Boolean
+    get() = values.any { it > 0f }

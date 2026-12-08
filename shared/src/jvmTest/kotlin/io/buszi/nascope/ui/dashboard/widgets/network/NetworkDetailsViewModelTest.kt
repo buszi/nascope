@@ -1,5 +1,8 @@
 package io.buszi.nascope.ui.dashboard.widgets.network
 
+import io.mockk.verify
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase.Metric
+import io.buszi.nascope.ui.common.model.HistoryRange
 import io.buszi.nascope.ui.dashboard.widgets.network.NetworkDetailsViewModel.ViewAction.OnToggleInterface
 import io.buszi.nascope.ui.dashboard.widgets.network.NetworkDetailsViewModel.ViewState
 import app.cash.turbine.turbineScope
@@ -11,6 +14,7 @@ import io.buszi.nascope.domain.telemetry.ObserveNetworkUseCase
 import io.buszi.nascope.domain.telemetry.ObserveNetworkUseCase.Data
 import io.buszi.nascope.domain.telemetry.ObserveNetworkUseCase.Interface
 import io.buszi.nascope.domain.telemetry.RefreshTelemetryUseCase
+import io.buszi.nascope.domain.telemetry.ObserveServerHistoryUseCase
 import io.buszi.nascope.test.TestCoroutineRule
 import io.buszi.nascope.test.cancelAndConsumeItems
 import io.buszi.nascope.ui.common.components.badges.StatusLevel
@@ -41,9 +45,21 @@ class NetworkDetailsViewModelTest {
     private val refreshTelemetry = mockk<RefreshTelemetryUseCase>()
     private val states = MutableStateFlow<TelemetryState<Data>>(TelemetryState.Loading)
 
+    private val historyAvailable = MutableStateFlow(false)
+    private val serverHistory =
+        MutableStateFlow<TelemetryState<ObserveServerHistoryUseCase.Data>>(TelemetryState.Loading)
+    private val observeServerHistory = mockk<ObserveServerHistoryUseCase> {
+        every { this@mockk(any()) } returns serverHistory
+    }
+
     private val viewModel by lazy {
         every { observeNetwork() } returns states
-        NetworkDetailsViewModel(observeNetwork = observeNetwork, refreshTelemetry = refreshTelemetry)
+        NetworkDetailsViewModel(
+            observeNetwork = observeNetwork,
+            refreshTelemetry = refreshTelemetry,
+            observeServerHistory = observeServerHistory,
+            observeServerHistoryAvailable = { historyAvailable },
+        )
     }
 
     private fun emit(vararg interfaces: Interface, stale: Boolean = false) {
@@ -119,6 +135,27 @@ class NetworkDetailsViewModelTest {
         assertEquals(1_150L, viewState.totalRxBytes)
         assertEquals(30L, viewState.totalTxBytes)
         assertEquals(StatusLevel.Operational, viewState.overallStatus)
+    }
+
+    @Test
+    fun networkDetailsShowTheServersRatesPerInterfaceWhileServerIsSelected() = runTest {
+        historyAvailable.value = true
+        viewModel
+        runCurrent()
+
+        viewModel.onViewAction(NetworkDetailsViewModel.ViewAction.OnSelectHistoryRange(HistoryRange.Server))
+        serverHistory.value = TelemetryState.Ready(
+            ObserveServerHistoryUseCase.Data(
+                timestampsEpochSeconds = listOf(1_000.0, 1_002.0),
+                first = mapOf("eth0" to listOf(1f, 2f)),
+                second = mapOf("eth0" to listOf(3f, 4f)),
+            ),
+            isStale = false,
+        )
+        runCurrent()
+
+        assertEquals(listOf(3f, 4f), viewModel.viewState.value.serverHistory.chart!!.getValue("eth0").second?.values)
+        verify(exactly = 1) { observeServerHistory(Metric.NetworkRates) }
     }
 
     companion object {

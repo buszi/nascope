@@ -64,7 +64,14 @@ import io.buszi.nascope.ui.common.model.DiskUi
 import io.buszi.nascope.ui.common.model.StorageMountUi
 import io.buszi.nascope.ui.common.model.distinctDevices
 import io.buszi.nascope.ui.common.testing.TestTags
+import io.buszi.nascope.ui.common.model.HistoryChartPairUi
+import io.buszi.nascope.ui.common.model.HistoryChartUi
+import io.buszi.nascope.ui.common.model.ServerHistoryUi
 import io.buszi.nascope.ui.common.theme.AppTheme
+import io.buszi.nascope.ui.details.components.HistoryRangeSwitch
+import io.buszi.nascope.ui.details.components.HistoryTimeAxis
+import io.buszi.nascope.ui.details.components.ServerHistoryChart
+import io.buszi.nascope.ui.details.components.ServerHistoryPlaceholder
 import io.buszi.nascope.ui.dashboard.framework.DashboardBrickId
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.SortOrder
 import io.buszi.nascope.ui.dashboard.widgets.storage.StorageDetailsViewModel.ViewAction
@@ -143,7 +150,9 @@ fun StorageDetailsScreen(
         } else {
             OverviewSection(viewState = viewState)
             DistributionSection(viewState = viewState)
-            viewState.diskIo?.let { DiskIoSection(diskIo = it) }
+            viewState.diskIo?.let {
+                DiskIoSection(diskIo = it, serverHistory = viewState.serverHistory, onViewAction = onViewAction)
+            }
             if (viewState.disks.isNotEmpty()) DisksSection(viewState = viewState, onViewAction = onViewAction)
             MountsSection(viewState = viewState, onViewAction = onViewAction)
         }
@@ -274,25 +283,43 @@ private fun DistributionSection(
 @Composable
 private fun DiskIoSection(
     diskIo: DiskIoUi,
+    serverHistory: ServerHistoryUi<HistoryChartPairUi>,
+    onViewAction: (ViewAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val serverCharts = serverHistory.chart.takeIf { serverHistory.showsServer }
     DetailsSection(
         title = stringResource(Res.string.details_storage_io),
         modifier = modifier,
     ) {
+        if (serverHistory.isAvailable) {
+            HistoryRangeSwitch(
+                range = serverHistory.range,
+                onSelect = { onViewAction(ViewAction.OnSelectHistoryRange(it)) },
+                modifier = Modifier.padding(bottom = AppTheme.spacing.spaceSm),
+            )
+        }
+        if (serverHistory.showsServer && serverCharts == null) {
+            ServerHistoryPlaceholder(isLoading = serverHistory.isLoading)
+        }
         Column(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceMd)) {
             IoChannel(
                 label = stringResource(Res.string.widget_storage_io_read),
                 bytesPerSec = diskIo.readBytesPerSec,
                 history = diskIo.readHistory,
                 color = AppTheme.colors.telemetryB,
+                serverChart = serverCharts?.first,
+                showsServer = serverHistory.showsServer,
             )
             IoChannel(
                 label = stringResource(Res.string.widget_storage_io_write),
                 bytesPerSec = diskIo.writeBytesPerSec,
                 history = diskIo.writeHistory,
                 color = AppTheme.colors.telemetryA,
+                serverChart = serverCharts?.second,
+                showsServer = serverHistory.showsServer,
             )
+            (serverCharts?.first ?: serverCharts?.second)?.let { HistoryTimeAxis(chart = it) }
         }
     }
 }
@@ -369,6 +396,8 @@ private fun IoChannel(
     history: List<Float>,
     color: Color,
     modifier: Modifier = Modifier,
+    serverChart: HistoryChartUi? = null,
+    showsServer: Boolean = false,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -396,7 +425,9 @@ private fun IoChannel(
                 color = AppTheme.colors.textPrimary,
             )
         }
-        if (history.size >= 2) {
+        if (showsServer) {
+            serverChart?.let { ServerHistoryChart(chart = it, color = color) }
+        } else if (history.size >= 2) {
             MiniSparkline(
                 data = history,
                 modifier = Modifier
