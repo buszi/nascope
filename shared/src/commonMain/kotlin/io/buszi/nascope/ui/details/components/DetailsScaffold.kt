@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.ScrollState
@@ -132,9 +133,16 @@ fun DetailsScaffold(
                 .testTag(TestTags.DetailsScroll)
                 .verticalScroll(scrollState)
                 .padding(AppTheme.spacing.margin),
-            verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceMd),
-            content = content,
-        )
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.spaceMd),
+                content = content,
+            )
+            // The window keeps its size when the keyboard opens: room to scroll a focused field (the process
+            // search) above it, even when filtering leaves less content than the pane is tall.
+            Spacer(Modifier.imePadding())
+        }
     }
 }
 
