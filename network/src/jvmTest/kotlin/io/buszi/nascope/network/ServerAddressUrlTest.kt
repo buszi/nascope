@@ -39,4 +39,27 @@ class ServerAddressUrlTest {
         val url = ServerAddress(ServerProtocol.Http, "[::1]", 61208).apiUrl(GlancesApiVersion.V4, "status")
         assertEquals("http://[::1]:61208/api/4/status", url)
     }
+
+    @Test
+    fun basePathGoesBeforeTheApiAndTheGlances5Status() {
+        val address = ServerAddress(ServerProtocol.Https, "proxy.example.org", 443, basePath = "/tools/glances")
+        assertEquals(
+            "https://proxy.example.org:443/tools/glances/api/5/cpu",
+            address.apiUrl(GlancesApiVersion.V5, "cpu"),
+        )
+        assertEquals("https://proxy.example.org:443/tools/glances/status", address.statusUrl(GlancesApiVersion.V5))
+        assertEquals(
+            "https://proxy.example.org:443/tools/glances/api/4/status",
+            address.statusUrl(GlancesApiVersion.V4),
+        )
+    }
+
+    @Test
+    fun basePathIsNormalisedLikeGlancesReadsUrlPrefix() {
+        listOf("glances", "/glances", "/glances/", " //glances// ").forEach {
+            assertEquals("/glances", ServerAddress.normalizeBasePath(it), it)
+        }
+        assertEquals("/a/b", ServerAddress.normalizeBasePath("a//b/"))
+        listOf("", " ", "/", "///").forEach { assertEquals("", ServerAddress.normalizeBasePath(it), it) }
+    }
 }

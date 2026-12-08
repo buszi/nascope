@@ -22,6 +22,8 @@ import io.buszi.nascope.domain.model.dashboard.DashboardLayout
  * - `shot <name>`: writes `<out>/<name>.png`.
  * - `tree <name>`: writes the semantics tree (test tags, texts, states) to `<out>/<name>.txt`.
  * - `click <testTag>` / `clicktext <text>`: clicks the node with that test tag / containing that text.
+ * - `type <testTag> <text>`: replaces the text of the field with that test tag (the rest of the line, spaces kept;
+ *   printed with the command, so no real passwords).
  * - `scrollto <containerTag> <testTag>`: scrolls the container (e.g. `dashboard_grid`) until the node with that test
  *   tag is composed; lazy lists only compose what is on screen, so `click` and `tree` see nothing below the fold.
  * - `drag <testTag> <dx> <dy>`: drags with the mouse from the node's centre by dx / dy dp.
@@ -56,6 +58,7 @@ internal object SnapshotScript {
     data class Tree(override val line: Int, val name: String) : Command
     data class Click(override val line: Int, val tag: String) : Command
     data class ClickText(override val line: Int, val text: String) : Command
+    data class Type(override val line: Int, val tag: String, val text: String) : Command
     data class ScrollTo(override val line: Int, val containerTag: String, val tag: String) : Command
     data class Drag(override val line: Int, val tag: String, val dx: Float, val dy: Float) : Command
     data class Key(override val line: Int, val name: String, val alt: Boolean = false) : Command
@@ -117,6 +120,10 @@ internal object SnapshotScript {
             "clicktext" -> {
                 require(args.isNotEmpty()) { "line $line: clicktext <text>" }
                 ClickText(line, content.substringAfter(words[0]).trim())
+            }
+            "type" -> {
+                require(args.isNotEmpty()) { "line $line: type <testTag> <text>" }
+                Type(line, args[0], content.substringAfter(words[0]).trim().substringAfter(args[0]).trim())
             }
             "scrollto" -> {
                 arity(2)

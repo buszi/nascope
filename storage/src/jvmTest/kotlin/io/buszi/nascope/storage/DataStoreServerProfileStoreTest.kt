@@ -114,6 +114,23 @@ class DataStoreServerProfileStoreTest {
         val raw = dataStore.dataStore.data.first()[PROFILES_KEY].orEmpty()
 
         assertFalse("trustedCertSha256" in raw, raw)
+        assertFalse("basePath" in raw, raw)
+        dataStore.close()
+    }
+
+    @Test
+    fun basePathRoundTripsAndIsReadNormalised() = runTest {
+        val dataStore = DataStoreTestFile(file)
+        val store = DataStoreServerProfileStore(dataStore.dataStore)
+        val proxied = PROFILE_B.copy(address = PROFILE_B.address.copy(basePath = "/glances"))
+
+        store.upsert(proxied)
+        assertEquals(listOf(proxied), store.profiles.first())
+
+        dataStore.dataStore.edit {
+            it[PROFILES_KEY] = """[{"id":"b","alias":"Beta","protocol":"Https","host":"10.0.0.2","port":8443,"apiVersion":"V3","basePath":"glances/"}]"""
+        }
+        assertEquals(listOf(proxied), store.profiles.first())
         dataStore.close()
     }
 

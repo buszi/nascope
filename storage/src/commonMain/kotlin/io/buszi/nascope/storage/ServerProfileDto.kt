@@ -20,6 +20,8 @@ internal data class ServerProfileDto(
     val authUsername: String? = null,
     /** Added in 1.1.0. Left out when `null`, so a profile without one is stored as before. */
     val trustedCertSha256: String? = null,
+    /** Added in 1.1.0 ([ServerAddress.basePath]). Left out when empty, so a profile at the root is stored as before. */
+    val basePath: String? = null,
 ) {
     /**
      * Returns `null` when the stored values no longer map to a valid profile. An unreadable fingerprint is dropped
@@ -31,7 +33,12 @@ internal data class ServerProfileDto(
         return ServerProfile(
             id = ServerProfileId(id),
             alias = alias,
-            address = ServerAddress(protocol = protocol, host = host, port = port),
+            address = ServerAddress(
+                protocol = protocol,
+                host = host,
+                port = port,
+                basePath = ServerAddress.normalizeBasePath(basePath.orEmpty()),
+            ),
             apiVersion = apiVersion,
             auth = authUsername?.let(ServerAuth::Basic) ?: ServerAuth.None,
             trustedCertificate = trustedCertSha256?.let(CertificateFingerprint::parse),
@@ -48,6 +55,7 @@ internal data class ServerProfileDto(
             apiVersion = profile.apiVersion.name,
             authUsername = (profile.auth as? ServerAuth.Basic)?.username,
             trustedCertSha256 = profile.trustedCertificate?.sha256,
+            basePath = profile.address.basePath.ifEmpty { null },
         )
     }
 }

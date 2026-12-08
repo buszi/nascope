@@ -1,12 +1,5 @@
 package io.buszi.nascope.ui.connection
 
-import kotlin.time.Instant
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnTrustCertificate
-import io.buszi.nascope.ui.common.model.ServerCertificateUi
-import io.buszi.nascope.ui.common.model.CertificatePromptUi
-import io.buszi.nascope.domain.model.connection.ServerCertificate
 import app.cash.turbine.turbineScope
 import io.buszi.nascope.domain.connection.GetServerProfileUseCase
 import io.buszi.nascope.domain.connection.IsPasswordMissingUseCase
@@ -23,17 +16,20 @@ import io.buszi.nascope.domain.model.connection.ConnectionFailure
 import io.buszi.nascope.domain.model.connection.GlancesApiVersion
 import io.buszi.nascope.domain.model.connection.ServerAddress
 import io.buszi.nascope.domain.model.connection.ServerAuth
+import io.buszi.nascope.domain.model.connection.ServerCertificate
 import io.buszi.nascope.domain.model.connection.ServerCredentials
 import io.buszi.nascope.domain.model.connection.ServerProfile
 import io.buszi.nascope.domain.model.connection.ServerProfileId
 import io.buszi.nascope.domain.model.connection.ServerProtocol
 import io.buszi.nascope.test.TestCoroutineRule
 import io.buszi.nascope.test.cancelAndConsumeItems
+import io.buszi.nascope.ui.common.model.CertificatePromptUi
 import io.buszi.nascope.ui.common.model.ConnectionCheckStatusUi
 import io.buszi.nascope.ui.common.model.ConnectionCheckStepUi
 import io.buszi.nascope.ui.common.model.ConnectionCheckUi
 import io.buszi.nascope.ui.common.model.ConnectionFailureUi
 import io.buszi.nascope.ui.common.model.FormErrorUi
+import io.buszi.nascope.ui.common.model.ServerCertificateUi
 import io.buszi.nascope.ui.common.model.ServerProtocolUi
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.Phase
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnAliasChange
@@ -41,9 +37,11 @@ import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnAut
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnDismissCertificate
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnHostChange
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnPasswordChange
+import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnPathChange
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnPortChange
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnProtocolSelect
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnSubmit
+import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnTrustCertificate
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnUsernameChange
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewState
 import io.mockk.coEvery
@@ -61,7 +59,10 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectionEditorViewModelTest {
@@ -104,7 +105,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelShowsErrorsOnlyForEditedFieldsUntilSubmit() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns invalidInput
+            every { validateServerInput(any(), any(), any(), any()) } returns invalidInput
 
             val viewStateTurbine = viewModel.viewState.testIn(this)
             runCurrent()
@@ -133,7 +134,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelDoesNotTestWhenUsernameIsBlankWithPasswordProtection() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
 
             val viewStateTurbine = viewModel.viewState.testIn(this)
             runCurrent()
@@ -155,7 +156,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelMapsTestEventsToTheCheckList() = runTest {
         turbineScope {
             val events = MutableSharedFlow<Event>()
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns events
 
             val viewStateTurbine = viewModel.viewState.testIn(this)
@@ -187,7 +188,7 @@ class ConnectionEditorViewModelTest {
         turbineScope {
             val savedProfile = slot<ServerProfile>()
             val savedPassword = slot<String?>()
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns successfulTest(GlancesApiVersion.V3)
             coEvery { saveServerProfile(capture(savedProfile), captureNullable(savedPassword)) } returns
                 SaveServerProfileUseCase.Result(secretPersisted = true)
@@ -230,7 +231,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelStoresAnEmptyPasswordForANewProfile() = runTest {
         turbineScope {
             val savedPassword = slot<String?>()
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns successfulTest(GlancesApiVersion.V4)
             coEvery { saveServerProfile(any(), captureNullable(savedPassword)) } returns
                 SaveServerProfileUseCase.Result(secretPersisted = true)
@@ -252,7 +253,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelSavesWithoutAuthWhenPasswordProtectionIsOff() = runTest {
         turbineScope {
             val savedProfile = slot<ServerProfile>()
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns successfulTest(GlancesApiVersion.V4)
             coEvery { saveServerProfile(capture(savedProfile), null) } returns
                 SaveServerProfileUseCase.Result(secretPersisted = true)
@@ -271,7 +272,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelWarnsWhenThePasswordIsNotStoredPersistently() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns successfulTest(GlancesApiVersion.V4)
             coEvery { saveServerProfile(any(), any()) } returns SaveServerProfileUseCase.Result(secretPersisted = false)
 
@@ -292,7 +293,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelDoesNotSaveAndKeepsFormEditableWhenTheTestFails() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns failedTest(Step.ReachHost, ConnectionFailure.UnknownHost)
 
             val viewStateTurbine = viewModel.viewState.testIn(this)
@@ -319,7 +320,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelRetriesAfterAFailure() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returnsMany listOf(
                 failedTest(Step.ReachHost, ConnectionFailure.Timeout),
                 successfulTest(GlancesApiVersion.V4),
@@ -344,7 +345,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelTurnsPasswordProtectionOnAndRequestsUsernameFocusWhenUnauthorized() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns failedTest(Step.Authenticate, ConnectionFailure.Unauthorized)
 
             val viewStateTurbine = viewModel.viewState.testIn(this)
@@ -362,7 +363,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelExplainsGlances5sDefaultBindWhenRefusedOnTheDefaultPort() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns
                 failedTest(Step.ReachHost, ConnectionFailure.ConnectionRefused)
 
@@ -380,7 +381,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelShowsGlances5sHostRefusal() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns
                 failedTest(Step.ReachHost, ConnectionFailure.HostNotAllowed)
 
@@ -397,7 +398,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelDoesNotRequestFocusWhenUnauthorizedWithPasswordProtectionAlreadyOn() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns failedTest(Step.Authenticate, ConnectionFailure.Unauthorized)
 
             val viewStateTurbine = viewModel.viewState.testIn(this)
@@ -443,7 +444,7 @@ class ConnectionEditorViewModelTest {
         turbineScope {
             coEvery { getServerProfile(existingProfile.id) } returns existingProfile
             coEvery { isPasswordMissing(existingProfile) } returns true
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
 
             val editViewModel = createViewModel(profileId = "alpha")
             val viewStateTurbine = editViewModel.viewState.testIn(this)
@@ -465,7 +466,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelFlagsAMissingPasswordAndFocusesItWhenTheTestReportsIt() = runTest {
         turbineScope {
             coEvery { getServerProfile(existingProfile.id) } returns existingProfile
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns
                 failedTest(Step.Authenticate, ConnectionFailure.PasswordMissing)
 
@@ -491,7 +492,7 @@ class ConnectionEditorViewModelTest {
         turbineScope {
             val pinned = existingProfile.copy(trustedCertificate = fingerprint)
             coEvery { getServerProfile(existingProfile.id) } returns pinned
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns successfulTest(GlancesApiVersion.V4)
             coEvery { saveServerProfile(any(), any()) } returns SaveServerProfileUseCase.Result(secretPersisted = true)
 
@@ -512,7 +513,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelUsesTheTrustedCertificateOnlyForItsAddress() = runTest {
         turbineScope {
             coEvery { getServerProfile(existingProfile.id) } returns existingProfile.copy(trustedCertificate = fingerprint)
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns
                 failedTest(Step.ReachHost, ConnectionFailure.Timeout)
 
@@ -535,10 +536,61 @@ class ConnectionEditorViewModelTest {
     }
 
     @Test
+    fun connectionEditorViewModelTestsAndSavesTheNormalisedPathAndKeepsTheCertificateAcrossPaths() = runTest {
+        turbineScope {
+            val pinned = existingProfile.copy(trustedCertificate = fingerprint)
+            coEvery { getServerProfile(existingProfile.id) } returns pinned
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
+            every { testConnection(any(), any(), any(), any()) } returns successfulTest(GlancesApiVersion.V5)
+            coEvery { saveServerProfile(any(), any()) } returns SaveServerProfileUseCase.Result(secretPersisted = true)
+
+            val editViewModel = createViewModel(profileId = "alpha")
+            val viewStateTurbine = editViewModel.viewState.testIn(this)
+            runCurrent()
+            editViewModel.onViewAction(OnPathChange(" glances/ "))
+            editViewModel.onViewAction(OnSubmit)
+            runCurrent()
+
+            val proxied = pinned.address.copy(basePath = "/glances")
+            // One host serves one certificate, whatever the path.
+            assertEquals(
+                ServerCertificateUi.formatFingerprint(fingerprint),
+                viewStateTurbine.cancelAndConsumeItems().last().trustedCertificate,
+            )
+            verify { validateServerInput("Alpha", "alpha.local", "8443", "glances/") }
+            coVerify { testConnection(proxied, any(), existingProfile.id, fingerprint) }
+            coVerify {
+                saveServerProfile(pinned.copy(address = proxied, apiVersion = GlancesApiVersion.V5), null)
+            }
+        }
+    }
+
+    @Test
+    fun connectionEditorViewModelLoadsThePathAndShowsItsError() = runTest {
+        turbineScope {
+            coEvery { getServerProfile(existingProfile.id) } returns
+                existingProfile.copy(address = existingProfile.address.copy(basePath = "/glances"))
+            every { validateServerInput(any(), any(), any(), any()) } returns
+                validInput.copy(path = ValidateServerInputUseCase.PathError.ContainsQuery)
+
+            val editViewModel = createViewModel(profileId = "alpha")
+            val viewStateTurbine = editViewModel.viewState.testIn(this)
+            runCurrent()
+            assertEquals("/glances", editViewModel.viewState.value.path)
+            editViewModel.onViewAction(OnPathChange("/glances?x"))
+            editViewModel.onViewAction(OnSubmit)
+            runCurrent()
+
+            assertEquals(FormErrorUi.PathContainsQuery, viewStateTurbine.cancelAndConsumeItems().last().pathError)
+            coVerify(exactly = 0) { testConnection(any(), any(), any(), any()) }
+        }
+    }
+
+    @Test
     fun connectionEditorViewModelOffersAnUntrustedCertificateAndTrustsItForTheTestedAddress() = runTest {
         turbineScope {
             val savedProfile = slot<ServerProfile>()
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), null) } returns
                 failedTest(Step.ReachHost, ConnectionFailure.UntrustedCertificate(certificate))
             every { testConnection(any(), any(), any(), fingerprint) } returns successfulTest(GlancesApiVersion.V4)
@@ -572,7 +624,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelWaitsForAnAnswerToTheCertificatePromptBeforeTestingAgain() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns
                 failedTest(Step.ReachHost, ConnectionFailure.UntrustedCertificate(certificate))
 
@@ -608,7 +660,7 @@ class ConnectionEditorViewModelTest {
     @Test
     fun connectionEditorViewModelDropsTheOfferWhenAFieldIsEdited() = runTest {
         turbineScope {
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns
                 failedTest(Step.ReachHost, ConnectionFailure.CertificateChanged(certificate))
 
@@ -631,7 +683,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelShowsTheTrustedCertificateOnlyForItsAddress() = runTest {
         turbineScope {
             coEvery { getServerProfile(existingProfile.id) } returns existingProfile.copy(trustedCertificate = fingerprint)
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
 
             val editViewModel = createViewModel(profileId = "alpha")
             val viewStateTurbine = editViewModel.viewState.testIn(this)
@@ -649,7 +701,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelKeepsTheStoredSecretWhenEditingWithAnEmptyPassword() = runTest {
         turbineScope {
             coEvery { getServerProfile(existingProfile.id) } returns existingProfile
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns successfulTest(GlancesApiVersion.V4)
             coEvery { saveServerProfile(any(), any()) } returns SaveServerProfileUseCase.Result(secretPersisted = true)
 
@@ -688,7 +740,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelCancelsARunningTestWhenTheFormIsEdited() = runTest {
         turbineScope {
             val events = MutableSharedFlow<Event>()
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns events
 
             val viewStateTurbine = viewModel.viewState.testIn(this)
@@ -717,7 +769,7 @@ class ConnectionEditorViewModelTest {
     fun connectionEditorViewModelIgnoresSubmitWhileATestIsRunning() = runTest {
         turbineScope {
             val events = MutableSharedFlow<Event>()
-            every { validateServerInput(any(), any(), any()) } returns validInput
+            every { validateServerInput(any(), any(), any(), any()) } returns validInput
             every { testConnection(any(), any(), any(), any()) } returns events
 
             val viewStateTurbine = viewModel.viewState.testIn(this)

@@ -19,13 +19,15 @@ data class NodeUi(
     val host: String,
     val port: Int,
     val protocol: ServerProtocolUi,
+    /** The server's base path: `""` or e.g. `/glances`. */
+    val path: String = "",
     val isActive: Boolean = false,
     val connectionStatus: ConnectionStatusUi? = null,
     val failure: ConnectionFailureUi? = null,
 ) {
-    /** `host:port`, with IPv6 literals in brackets. */
+    /** `host:port` and the path, if any, with IPv6 literals in brackets. */
     val address: String
-        get() = if (':' in host && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
+        get() = (if (':' in host && !host.startsWith("[")) "[$host]:$port" else "$host:$port") + path
 
     /** The server needs a password that is not stored on this device; the card offers to enter it. */
     val isPasswordMissing: Boolean
@@ -65,6 +67,7 @@ data class NodeUi(
             host = data.address.host,
             port = data.address.port,
             protocol = ServerProtocolUi.from(data.address.protocol),
+            path = data.address.basePath,
             isActive = isActive,
             connectionStatus = connectionStatus.takeIf { isActive },
             failure = failure?.takeIf { isActive }?.let { ConnectionFailureUi.from(it, data.address.port) },

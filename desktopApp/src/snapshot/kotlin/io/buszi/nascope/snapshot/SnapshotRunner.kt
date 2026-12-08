@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -157,6 +158,9 @@ internal class SnapshotRunner(
             }
             is SnapshotScript.Click -> interact(scene) { single(Target.Tag(command.tag)).performClick() }
             is SnapshotScript.ClickText -> interact(scene) { single(Target.Text(command.text)).performClick() }
+            is SnapshotScript.Type -> interact(scene) {
+                single(Target.Tag(command.tag)).performTextReplacement(command.text)
+            }
             is SnapshotScript.ScrollTo -> {
                 start(scene)
                 scrollTo(containerTag = command.containerTag, tag = command.tag)

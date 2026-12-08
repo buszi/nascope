@@ -2,6 +2,7 @@ package io.buszi.nascope.domain.connection.impl
 
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.AliasError
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.HostError
+import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.PathError
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.PortError
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.Result
 import kotlin.test.Test
@@ -15,23 +16,23 @@ class ValidateServerInputUseCaseImplTest {
 
     @Test
     fun validateServerInputUseCaseAcceptsValidInput() {
-        val result = useCase("NAS", "nas.local", "61208")
+        val result = useCase("NAS", "nas.local", "61208", "")
 
-        assertEquals(Result(alias = null, host = null, port = null), result)
+        assertEquals(Result(alias = null, host = null, port = null, path = null), result)
         assertTrue(result.isValid)
     }
 
     @Test
     fun validateServerInputUseCaseRejectsBlankAlias() {
-        assertEquals(AliasError.Blank, useCase("", "nas.local", "61208").alias)
-        assertEquals(AliasError.Blank, useCase("   ", "nas.local", "61208").alias)
+        assertEquals(AliasError.Blank, useCase("", "nas.local", "61208", "").alias)
+        assertEquals(AliasError.Blank, useCase("   ", "nas.local", "61208", "").alias)
     }
 
     @Test
     fun validateServerInputUseCaseReportsOneErrorPerField() {
         assertEquals(
             Result(alias = AliasError.Blank, host = HostError.Blank, port = PortError.Blank),
-            useCase("", "", ""),
+            useCase("", "", "", ""),
         )
     }
 
@@ -93,9 +94,28 @@ class ValidateServerInputUseCaseImplTest {
         assertEquals(PortError.Blank, validatePort(""))
     }
 
-    private fun validateHost(host: String) = useCase("alias", host, "61208").host
+    @Test
+    fun validateServerInputUseCaseAcceptsAnEmptyPathAndPlainPaths() {
+        listOf("", "glances", "/glances", "/glances/", "/tools/glances-5", "/a_b.c~d").forEach {
+            assertNull(validatePath(it), it)
+        }
+    }
 
-    private fun validatePort(port: String) = useCase("alias", "nas.local", port).port
+    @Test
+    fun validateServerInputUseCaseRejectsPathsThatAreNotPlainPaths() {
+        assertEquals(PathError.ContainsQuery, validatePath("/glances?x=1"))
+        assertEquals(PathError.ContainsQuery, validatePath("/glances#top"))
+        assertEquals(PathError.ContainsWhitespace, validatePath("/my glances"))
+        listOf("https://nas/glances", "/gl%20ances", "/glänces", "/../glances", "/glances/.", "\\glances").forEach {
+            assertEquals(PathError.Invalid, validatePath(it), it)
+        }
+    }
+
+    private fun validateHost(host: String) = useCase("alias", host, "61208", "").host
+
+    private fun validatePort(port: String) = useCase("alias", "nas.local", port, "").port
+
+    private fun validatePath(path: String) = useCase("alias", "nas.local", "61208", path).path
 
     companion object {
         private val validHostnamesAndIpv4 = listOf(

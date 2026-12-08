@@ -3,17 +3,28 @@ package io.buszi.nascope.domain.connection.impl
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.AliasError
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.HostError
+import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.PathError
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.PortError
 import org.koin.core.annotation.Factory
 
 @Factory
 internal class ValidateServerInputUseCaseImpl : ValidateServerInputUseCase {
 
-    override fun invoke(alias: String, host: String, port: String) = ValidateServerInputUseCase.Result(
+    override fun invoke(alias: String, host: String, port: String, path: String) = ValidateServerInputUseCase.Result(
         alias = if (alias.isBlank()) AliasError.Blank else null,
         host = validateHost(host),
         port = validatePort(port),
+        path = validatePath(path),
     )
+
+    /** Only what goes into a URL path as it is, so that the path needs no encoding and means what it shows. */
+    private fun validatePath(path: String): PathError? = when {
+        path.any { it == '?' || it == '#' } -> PathError.ContainsQuery
+        path.any { it.isWhitespace() } -> PathError.ContainsWhitespace
+        !path.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in PATH_SYMBOLS } -> PathError.Invalid
+        path.split('/').any { it == "." || it == ".." } -> PathError.Invalid
+        else -> null
+    }
 
     private fun validateHost(host: String): HostError? {
         return when {
@@ -89,5 +100,6 @@ internal class ValidateServerInputUseCaseImpl : ValidateServerInputUseCase {
         const val MAX_PORT = 65535
         const val MAX_HOSTNAME_LENGTH = 253
         const val MAX_LABEL_LENGTH = 63
+        const val PATH_SYMBOLS = "-._~/"
     }
 }

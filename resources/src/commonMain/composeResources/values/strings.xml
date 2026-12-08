@@ -368,6 +368,9 @@
     <string name="connection_host_helper">Hostname or IP address, without http://</string>
     <string name="connection_field_port">PORT</string>
     <string name="connection_port_helper">Glances uses 61208 by default</string>
+    <string name="connection_field_path">PATH (OPTIONAL)</string>
+    <string name="connection_path_placeholder">/glances</string>
+    <string name="connection_path_helper">Only if Glances is served under a path: behind a reverse proxy, or with url_prefix</string>
     <string name="connection_auth_toggle">PASSWORD PROTECTED</string>
     <string name="connection_field_username">USERNAME</string>
     <string name="connection_field_password">PASSWORD</string>
@@ -404,7 +407,7 @@
     <string name="connection_failure_tls_error">The secure connection failed. Check the certificate or use HTTP.</string>
     <string name="connection_failure_untrusted_certificate">The server's certificate is not trusted: it is self-signed, expired or from an unknown issuer.</string>
     <string name="connection_failure_certificate_changed">The server presents a different certificate than the one you trusted.</string>
-    <string name="connection_failure_not_glances">This does not look like a Glances server. Check the host, port and API version.</string>
+    <string name="connection_failure_not_glances">This does not look like a Glances server. Check the host, port and path.</string>
     <string name="connection_failure_unauthorized">Access denied. This server needs a valid username and password. After an upgrade to Glances 5, set the password again on the server: Glances 4 passwords no longer work. Run glances --set-password and paste the result as password under [outputs] in glances.conf.</string>
     <string name="connection_failure_too_many_requests">The server turns this device away for a while after too many failed logins. Check the username and password, then try again in a minute. After an upgrade to Glances 5, set the password again on the server with glances --set-password.</string>
     <string name="connection_failure_host_not_allowed">Glances 5 does not accept the name you reach it by. Add this host name to webui_allowed_hosts under [outputs] in the server's glances.conf.</string>
@@ -413,12 +416,15 @@
     <string name="connection_error_alias_blank">Enter a name for this server</string>
     <string name="connection_error_host_blank">Enter a host name or IP address</string>
     <string name="connection_error_host_scheme">Remove http:// or https:// and pick the protocol above</string>
-    <string name="connection_error_host_path">Remove the path and enter only the host</string>
+    <string name="connection_error_host_path">Enter only the host here, and the path in the Path field</string>
     <string name="connection_error_host_whitespace">The host cannot contain spaces</string>
     <string name="connection_error_host_invalid">This is not a valid host name or IP address</string>
     <string name="connection_error_port_blank">Enter a port</string>
     <string name="connection_error_port_not_a_number">The port must be a number</string>
     <string name="connection_error_port_out_of_range">The port must be between 1 and 65535</string>
+    <string name="connection_error_path_query">The path cannot contain ? or #</string>
+    <string name="connection_error_path_whitespace">The path cannot contain spaces</string>
+    <string name="connection_error_path_invalid">Use only letters, digits, - . _ ~ and /</string>
     <string name="connection_error_username_blank">Enter the username</string>
     <string name="nav_breadcrumb_connection_editor">CLUSTER // NODES // SERVER</string>
     <string name="nav_node_switcher_manage">Manage nodes</string>

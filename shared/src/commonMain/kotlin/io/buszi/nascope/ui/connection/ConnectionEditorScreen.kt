@@ -28,6 +28,7 @@ import io.buszi.nascope.resources.connection_checks_title
 import io.buszi.nascope.resources.connection_field_alias
 import io.buszi.nascope.resources.connection_field_host
 import io.buszi.nascope.resources.connection_field_password
+import io.buszi.nascope.resources.connection_field_path
 import io.buszi.nascope.resources.connection_field_port
 import io.buszi.nascope.resources.connection_field_protocol
 import io.buszi.nascope.resources.connection_field_username
@@ -37,6 +38,8 @@ import io.buszi.nascope.resources.connection_password_hide
 import io.buszi.nascope.resources.connection_password_keep_helper
 import io.buszi.nascope.resources.connection_password_missing
 import io.buszi.nascope.resources.connection_password_show
+import io.buszi.nascope.resources.connection_path_helper
+import io.buszi.nascope.resources.connection_path_placeholder
 import io.buszi.nascope.resources.connection_port_helper
 import io.buszi.nascope.resources.connection_secret_not_persisted
 import io.buszi.nascope.resources.connection_title_edit
@@ -186,6 +189,26 @@ fun ConnectionEditorContent(
                     .fillMaxWidth()
                     .minimumTouchTarget()
                     .testTag(TestTags.ConnectionPort),
+            )
+        }
+
+        FormField(
+            label = stringResource(Res.string.connection_field_path),
+            helperText = stringResource(Res.string.connection_path_helper),
+            errorText = viewState.pathError?.message(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TelemetryTextField(
+                value = viewState.path,
+                onValueChange = { onViewAction(ViewAction.OnPathChange(it)) },
+                enabled = viewState.isEditable,
+                isError = viewState.pathError != null,
+                placeholder = stringResource(Res.string.connection_path_placeholder),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumTouchTarget()
+                    .testTag(TestTags.ConnectionPath),
             )
         }
 

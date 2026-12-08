@@ -31,6 +31,7 @@ import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnAut
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnDismissCertificate
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnHostChange
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnPasswordChange
+import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnPathChange
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnPortChange
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnProtocolSelect
 import io.buszi.nascope.ui.connection.ConnectionEditorViewModel.ViewAction.OnSubmit
@@ -83,6 +84,7 @@ class ConnectionEditorViewModel(
             is OnProtocolSelect -> edit(Field.Protocol) { copy(protocol = action.protocol) }
             is OnHostChange -> edit(Field.Host) { copy(host = action.value) }
             is OnPortChange -> edit(Field.Port) { copy(port = action.value) }
+            is OnPathChange -> edit(Field.Path) { copy(path = action.value) }
             is OnAuthToggle -> edit(Field.Auth) { copy(authEnabled = action.enabled) }
             is OnUsernameChange -> edit(Field.Username) { copy(username = action.value) }
             is OnPasswordChange -> edit(Field.Password) { copy(password = action.value) }
@@ -103,7 +105,7 @@ class ConnectionEditorViewModel(
             }
             val auth = profile.auth
             val passwordMissing = isPasswordMissing(profile)
-            trustedCertificate = profile.trustedCertificate?.let { TrustedCertificate(profile.address, it) }
+            trustedCertificate = profile.trustedCertificate?.let { TrustedCertificate(profile.address.origin(), it) }
             mutableViewState.update {
                 it.copy(
                     isLoading = false,
@@ -111,6 +113,7 @@ class ConnectionEditorViewModel(
                     protocol = ServerProtocolUi.from(profile.address.protocol),
                     host = profile.address.host,
                     port = profile.address.port.toString(),
+                    path = profile.address.basePath,
                     authEnabled = auth is ServerAuth.Basic,
                     username = (auth as? ServerAuth.Basic)?.username ?: DefaultUsername,
                     passwordMissing = passwordMissing,
@@ -152,7 +155,7 @@ class ConnectionEditorViewModel(
             it.copy(phase = Phase.Testing, checks = ConnectionCheckUi.initial, certificatePrompt = null)
         }
         testJob = viewModelScope.launch {
-            val address = ServerAddress(state.protocol.toDomain(), state.host.trim(), state.port.trim().toInt())
+            val address = state.address() ?: return@launch
             val credentials = if (state.authEnabled) ServerCredentials(state.username.trim(), state.password) else null
             testConnection(address, credentials, editedProfileId, trustedCertificateFor(address))
                 .collect { onTestEvent(it, address) }
@@ -171,7 +174,8 @@ class ConnectionEditorViewModel(
     private fun onTestFailed(event: Event.Failed, address: ServerAddress) {
         val failure = ConnectionFailureUi.from(event.failure, address.port)
         updateCheck(event.step) { it.copy(status = ConnectionCheckStatusUi.Failed, failure = failure) }
-        offeredCertificate = event.failure.refusedCertificate()?.let { TrustedCertificate(address, it.fingerprint) }
+        offeredCertificate = event.failure.refusedCertificate()
+            ?.let { TrustedCertificate(address.origin(), it.fingerprint) }
         mutableViewState.update { state ->
             val needsCredentials = failure == ConnectionFailureUi.Unauthorized && !state.authEnabled
             val passwordMissing = failure == ConnectionFailureUi.PasswordMissing
@@ -214,7 +218,7 @@ class ConnectionEditorViewModel(
         mutableViewState.update { it.copy(phase = Phase.Saving) }
 
         val id = editedProfileId ?: ServerProfileId(Uuid.random().toString())
-        val address = ServerAddress(state.protocol.toDomain(), state.host.trim(), state.port.trim().toInt())
+        val address = checkNotNull(state.address()) { "Saving needs a valid address" }
         val profile = ServerProfile(
             id = id,
             alias = state.alias.trim(),
@@ -241,17 +245,25 @@ class ConnectionEditorViewModel(
 
     /**
      * The trusted certificate belongs to one protocol, host and port: once any of them is edited it no longer
-     * applies (and applies again when the edit is undone).
+     * applies (and applies again when the edit is undone). The path does not count: one host serves one
+     * certificate whatever the path.
      */
     private fun trustedCertificateFor(address: ServerAddress): CertificateFingerprint? =
-        trustedCertificate?.takeIf { it.address == address }?.fingerprint
+        trustedCertificate?.takeIf { it.origin == address.origin() }?.fingerprint
 
-    private data class TrustedCertificate(val address: ServerAddress, val fingerprint: CertificateFingerprint)
+    /** [origin] is the address it was trusted for, without its path. */
+    private data class TrustedCertificate(val origin: ServerAddress, val fingerprint: CertificateFingerprint)
+
+    private fun ServerAddress.origin(): ServerAddress = copy(basePath = "")
+
+    /** The address in the fields; `null` while the port is not a number. The path is normalised. */
+    private fun ViewState.address(): ServerAddress? = port.trim().toIntOrNull()?.let {
+        ServerAddress(protocol.toDomain(), host.trim(), it, ServerAddress.normalizeBasePath(path))
+    }
 
     /** Shows the certificate trusted for the address in the fields, if any. */
     private fun ViewState.withTrustedCertificate(): ViewState {
-        val address = port.trim().toIntOrNull()?.let { ServerAddress(protocol.toDomain(), host.trim(), it) }
-        val fingerprint = address?.let(::trustedCertificateFor)
+        val fingerprint = address()?.let(::trustedCertificateFor)
         return copy(trustedCertificate = fingerprint?.let(ServerCertificateUi::formatFingerprint))
     }
 
@@ -264,11 +276,12 @@ class ConnectionEditorViewModel(
 
     /** Recomputes the field errors; those of fields that were not edited yet stay hidden until a submit. */
     private fun ViewState.withErrors(): ViewState {
-        val result = validateServerInput(alias.trim(), host.trim(), port.trim())
+        val result = validateServerInput(alias.trim(), host.trim(), port.trim(), path.trim())
         return copy(
             aliasError = result.alias?.let(FormErrorUi::from).shownFor(Field.Alias),
             hostError = result.host?.let(FormErrorUi::from).shownFor(Field.Host),
             portError = result.port?.let(FormErrorUi::from).shownFor(Field.Port),
+            pathError = result.path?.let(FormErrorUi::from).shownFor(Field.Path),
             usernameError = FormErrorUi.UsernameBlank
                 .takeIf { authEnabled && username.isBlank() }
                 .shownFor(Field.Username),
@@ -278,7 +291,7 @@ class ConnectionEditorViewModel(
     private fun FormErrorUi?.shownFor(field: Field): FormErrorUi? =
         takeIf { submitted || field in editedFields }
 
-    private enum class Field { Alias, Protocol, Host, Port, Auth, Username, Password }
+    private enum class Field { Alias, Protocol, Host, Port, Path, Auth, Username, Password }
 
     @Stable
     data class ViewState(
@@ -286,12 +299,15 @@ class ConnectionEditorViewModel(
         val protocol: ServerProtocolUi = ServerProtocolUi.Http,
         val host: String = "",
         val port: String = DefaultPort,
+        /** Optional base path, as typed; normalised when the address is built. */
+        val path: String = "",
         val authEnabled: Boolean = false,
         val username: String = DefaultUsername,
         val password: String = "",
         val aliasError: FormErrorUi? = null,
         val hostError: FormErrorUi? = null,
         val portError: FormErrorUi? = null,
+        val pathError: FormErrorUi? = null,
         val usernameError: FormErrorUi? = null,
         val checks: List<ConnectionCheckUi> = ConnectionCheckUi.initial,
         val phase: Phase = Phase.Idle,
@@ -329,7 +345,8 @@ class ConnectionEditorViewModel(
             get() = passwordMissing && authEnabled && password.isEmpty()
 
         val hasErrors: Boolean
-            get() = aliasError != null || hostError != null || portError != null || usernameError != null
+            get() = aliasError != null || hostError != null || portError != null || pathError != null ||
+                usernameError != null
     }
 
     /** Where the submit flow currently is. */
@@ -345,6 +362,7 @@ class ConnectionEditorViewModel(
         data class OnProtocolSelect(val protocol: ServerProtocolUi) : ViewAction
         data class OnHostChange(val value: String) : ViewAction
         data class OnPortChange(val value: String) : ViewAction
+        data class OnPathChange(val value: String) : ViewAction
         data class OnAuthToggle(val enabled: Boolean) : ViewAction
         data class OnUsernameChange(val value: String) : ViewAction
         data class OnPasswordChange(val value: String) : ViewAction

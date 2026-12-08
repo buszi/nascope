@@ -33,6 +33,14 @@ class NodeUiTest {
     }
 
     @Test
+    fun addressEndsWithThePath() {
+        assertEquals(
+            "alpha.local:61208/glances",
+            NodeUi.from(alpha.copy(address = alpha.address.copy(basePath = "/glances"))).address,
+        )
+    }
+
+    @Test
     fun addressBracketsIpv6Hosts() {
         assertEquals("[fe80::1]:8443", NodeUi.from(ipv6).address)
         assertEquals("[::1]:8443", NodeUi.from(ipv6.copy(address = ipv6.address.copy(host = "[::1]"))).address)

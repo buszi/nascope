@@ -34,6 +34,7 @@ One command per line, `#` starts a comment. The full reference is the KDoc of `S
 | Command | Does |
 | :--- | :--- |
 | `demo on` / `demo off` | Demo mode, through `SetDemoModeUseCase`. |
+| `type <testTag> <text>` | Replaces the text of the field with that test tag (the rest of the line, spaces kept). It is printed with the command, so use no real password. |
 | `server <id> <host> <port> <api 3\|4\|5> [<user> <password>]` | Saves an HTTP server profile (the password in the in-memory secret store, never printed) and makes it the active one. |
 | `layout default` / `layout order=<keys> hidden=<keys>` | The stored dashboard layout, through `SetDashboardLayoutUseCase` (keys as in `DashboardBrickId.key`, comma-separated). |
 | `start` | Shows the app (the first app command does it too). Put setup commands before it to avoid a first frame without them. |

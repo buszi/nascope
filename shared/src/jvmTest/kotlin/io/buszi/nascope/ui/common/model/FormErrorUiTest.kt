@@ -2,6 +2,7 @@ package io.buszi.nascope.ui.common.model
 
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.AliasError
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.HostError
+import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.PathError
 import io.buszi.nascope.domain.connection.ValidateServerInputUseCase.PortError
 import io.buszi.nascope.domain.model.connection.ServerProtocol
 import kotlin.test.Test
@@ -28,6 +29,9 @@ class FormErrorUiTest {
         assertEquals(FormErrorUi.PortBlank, FormErrorUi.from(PortError.Blank))
         assertEquals(FormErrorUi.PortNotANumber, FormErrorUi.from(PortError.NotANumber))
         assertEquals(FormErrorUi.PortOutOfRange, FormErrorUi.from(PortError.OutOfRange))
+        assertEquals(FormErrorUi.PathContainsQuery, FormErrorUi.from(PathError.ContainsQuery))
+        assertEquals(FormErrorUi.PathContainsWhitespace, FormErrorUi.from(PathError.ContainsWhitespace))
+        assertEquals(FormErrorUi.PathInvalid, FormErrorUi.from(PathError.Invalid))
     }
 
     @Test

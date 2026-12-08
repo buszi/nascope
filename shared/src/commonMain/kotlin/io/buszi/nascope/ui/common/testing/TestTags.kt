@@ -54,6 +54,7 @@ object TestTags {
     fun connectionProtocol(protocolName: String): String = "connection_protocol_${protocolName.snake()}"
     const val ConnectionHost: String = "connection_host"
     const val ConnectionPort: String = "connection_port"
+    const val ConnectionPath: String = "connection_path"
     const val ConnectionAuthToggle: String = "connection_auth_toggle"
     const val ConnectionUsername: String = "connection_username"
     const val ConnectionPassword: String = "connection_password"
