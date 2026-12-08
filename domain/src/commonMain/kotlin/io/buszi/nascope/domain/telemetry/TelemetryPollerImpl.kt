@@ -39,7 +39,9 @@ import kotlin.time.Duration.Companion.seconds
  *
  * - A new [TelemetrySource] (profile switch, demo on/off) cancels the loop and restarts it from `Loading`.
  * - A loop fetches only while the app is in the foreground. Returning after more than [ForgetAfter] restarts it from
- *   `Loading`, so old values are never shown as current.
+ *   `Loading`, so old values are never shown as current: `Loading` is published when the values are forgotten and
+ *   once more on the return, because what starts on a `Loading` (the history prefill) cannot get through while the
+ *   app is in the background (Android holds back a background app's requests until they time out).
  * - Failures: stale for the first [FailuresBeforeFailed] - 1 in a row, then `Failed`; `PluginUnavailable` fails at once.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -142,6 +144,7 @@ internal class TelemetryPollerImpl(
         var failures = 0
         var unavailable = false
         var loaded = false
+        var forgotten = false
 
         suspend fun publish(polled: Polled<T>) {
             current = polled
@@ -157,8 +160,13 @@ internal class TelemetryPollerImpl(
                 failures = 0
                 unavailable = false
                 loaded = false
+                forgotten = true
                 if (current !is Polled.Loading) publish(Polled.Loading)
                 return@collectLatest
+            }
+            if (forgotten) {
+                forgotten = false
+                publish(Polled.Loading)
             }
             while (true) {
                 fetch(source).fold(

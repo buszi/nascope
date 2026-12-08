@@ -321,10 +321,13 @@ class TelemetryPollerImplTest {
             foreground.value = true
             runCurrent()
 
+            // Loading when forgotten, and again on the return: the history prefill started by the first one could
+            // not get through while the app was in the background.
             assertEquals(
                 listOf(
                     Polled.Loading,
                     Polled.Value(cpu, isStale = false),
+                    Polled.Loading,
                     Polled.Loading,
                     Polled.Value(otherCpu, isStale = false),
                 ),
